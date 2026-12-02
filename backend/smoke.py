@@ -216,20 +216,23 @@ def main():
     if args.check == "verification":
         verification()
         return
-    with client("professor", "PROFESSOR") as professor:
-        demo = next(c for c in check(professor.get("/courses")) if c["title"] == "Computer Architecture")
+    # The seeded course may have a new lead professor, so locate it through the fixture student's enrollment.
+    with client("student", "STUDENT") as student:
+        demo = next(c for c in check(student.get("/courses"))
+                    if c["title"] == "Computer Architecture" and c["synthetic"])
         base = f"/courses/{demo['id']}"
-        if args.check == "generation":
-            generation(professor, base)
-        elif args.check == "bank":
-            with client("student", "STUDENT") as student, client("admin", "ADMIN") as admin, client("auditor", "AUDITOR") as auditor:
-                bank(professor, student, admin, auditor, base)
-        else:
-            with client("student", "STUDENT") as student:
-                policy = check(student.get("/exams/policy"))
-                assert (policy["transcript_days"] > 0) == args.retain
-                voice(student, base, "training", "en", args.retain)
-                voice(student, base, "simulation", "it", args.retain)
+        if args.check == "voice":
+            policy = check(student.get("/exams/policy"))
+            assert (policy["transcript_days"] > 0) == args.retain
+            voice(student, base, "training", "en", args.retain)
+            voice(student, base, "simulation", "it", args.retain)
+            return
+        with client("professor", "PROFESSOR") as professor:
+            if args.check == "generation":
+                generation(professor, base)
+            else:
+                with client("admin", "ADMIN") as admin, client("auditor", "AUDITOR") as auditor:
+                    bank(professor, student, admin, auditor, base)
 
 
 if __name__ == "__main__":

@@ -12,3 +12,14 @@ in-container model check (no database writes):
   synthetic tts bytes 292908 0.97 s
   stt words 19 1.19 s
   evaluation clarify False total 100 0.64 s
+
+# Follow-up redeploy, 2 December 2026 (Europe/Rome). Synthetic inputs only.
+change: backend/smoke.py locates the seeded course through the fixture student's enrollment
+pre-check: 0 live exams, 0 queued or running jobs
+./aiuto bootstrap: exit 0, aiuto-app:local = sha256:db20c046c08d0a34519fc018cc7447ca9af3551f7fd652498188986d759d1c77
+./aiuto start: exit 0; db and llm not recreated; web healthy; worker, maintenance running
+GET /api/health on loopback: 200
+./aiuto test: Ran 18 tests, OK
+docker compose exec -T web python -m backend.smoke voice: exit 0 (see review-voice-gpu.jsonl)
+  writes synthetic practice sessions for the fixture student in the synthetic course; transcripts not retained (AIUTO_TRANSCRIPT_DAYS=0)
+engine: Docker 29.5.2, Compose 5.1.4, driver 595.58.03

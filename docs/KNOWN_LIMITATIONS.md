@@ -10,3 +10,5 @@
 - Moodle XML conversion preserves supported question text, feedback and fractions as plain text. Rich media and HTML formatting are outside this prototype. Oral questions export as essays.
 - The prototype uses direct SQL with psycopg and versioned SQL migrations in place of SQLAlchemy and Alembic.
 - The acceptance report records the status of real microphone, external Moodle, independent ratings, and load testing separately.
+- `backend.smoke voice` locates the seeded course through the fixture student's enrollment. The `bank` and `generation` checks also need the fixture `professor` account on that course's teaching team. They fail with 404 if an administrator has reassigned the seed course.
+- Without model files (for example, on a CPU-only verification stack), typed and spoken evaluation and question audio return HTTP 503. Generation jobs stay queued until a worker with a running `llm` service is available.
