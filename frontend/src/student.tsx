@@ -29,7 +29,6 @@ export function Student({ course }: { course: Course }) {
   const audio = useRef<HTMLAudioElement>(null)
   const pending = useRef(new AbortController())
   const recording = useRef<MediaRecorder | null>(null)
-  const frame = useRef(0)
   const localUrl = useRef('')
   const envelope = useRef<number[]>([])
   const starting = useRef(false)
@@ -46,10 +45,14 @@ export function Student({ course }: { course: Course }) {
   function cancel() {
     pending.current.abort()
     pending.current = new AbortController()
-    cancelAnimationFrame(frame.current)
-    if (recording.current?.state === 'recording') recording.current.stop()
-    recording.current = null
-    if (audio.current) { audio.current.pause(); audio.current.onended = null; audio.current.onplaying = null; audio.current.onpause = null; audio.current.removeAttribute('src'); audio.current.load() }
+    if (audio.current) {
+      audio.current.onended = null
+      audio.current.onplaying = null
+      audio.current.onpause = null
+      audio.current.pause()
+      audio.current.removeAttribute('src')
+      audio.current.load()
+    }
     if (localUrl.current) { URL.revokeObjectURL(localUrl.current); localUrl.current = '' }
     envelope.current = []
     setAudioPaused(false)
@@ -66,9 +69,10 @@ export function Student({ course }: { course: Course }) {
 
   useEffect(() => {
     let alive = true
+    const restore = pending.current.signal
     void api<Exam | null>('/exams/active').then(value => {
-      if (alive && value?.course_id === course.id) update(value)
-    }).catch(e => { if (alive) setError(e.message) })
+      if (alive && !restore.aborted && value?.course_id === course.id) update(value)
+    }).catch(e => { if (alive && !restore.aborted) setError(e.message) })
     void api<{ transcript_days: number }>('/exams/policy').then(value => { if (alive) setDays(value.transcript_days) }).catch(e => { if (alive) setError(e.message) })
     return () => { alive = false; cancel(); release() }
   }, [course.id])
@@ -94,8 +98,9 @@ export function Student({ course }: { course: Course }) {
   }
 
   async function play(value: Exam, signal: AbortSignal, done?: () => void) {
+    if (signal.aborted) return
     setActivity('speaking')
-    const response = await fetch('/api/exams/' + value.id + '/speech/' + value.revision, { signal })
+    const response = await fetch('/api/exams/' + value.id + '/speech/' + value.revision, { signal, cache: 'no-store' })
     if (!response.ok) throw new Error('Local speech is temporarily unavailable.')
     const wav = await response.blob()
     const levels = await speechEnvelope(wav)
@@ -105,8 +110,8 @@ export function Student({ course }: { course: Course }) {
     localUrl.current = URL.createObjectURL(wav)
     const player = audio.current
     player.src = localUrl.current
-    player.onpause = () => setAudioPaused(true)
-    player.onplaying = () => setAudioPaused(false)
+    player.onpause = () => { if (!signal.aborted) setAudioPaused(true) }
+    player.onplaying = () => { if (!signal.aborted) setAudioPaused(false) }
     player.onended = () => {
       if (signal.aborted) return
       setActivity('idle')
@@ -130,23 +135,40 @@ export function Student({ course }: { course: Course }) {
     input.connect(meter)
     const windowSamples = new Float32Array(meter.fftSize)
     const chunks: Blob[] = []
-    recording.current = recorder
-    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
-    recorder.onstop = () => {
-      cancelAnimationFrame(frame.current)
+    let frame = 0
+    function dispose() {
+      signal.removeEventListener('abort', abortRecording)
+      cancelAnimationFrame(frame)
       input.disconnect()
       if (recording.current === recorder) recording.current = null
+    }
+    function abortRecording() {
+      recorder.ondataavailable = null
+      recorder.onstop = null
+      if (recorder.state === 'recording') recorder.stop()
+      dispose()
+    }
+    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
+    recorder.onstop = () => {
+      dispose()
       if (signal.aborted) return
       const data = new Blob(chunks, { type: recorder.mimeType })
       setActivity('evaluating')
+      setNotice('')
       void api<Exam>('/exams/' + listening.id + '/answer?revision=' + listening.revision, 'POST', data, signal).then(async next => {
         if (signal.aborted) return
         update(next)
-        if (next.state === 'listening') { setActivity('idle'); setError(next.notice || 'Try again.'); return }
+        if (next.state === 'listening') {
+          setNotice(next.notice || '')
+          await listen(next, signal)
+          return
+        }
         await renderTurn(next, signal)
       }).catch(e => showError(e, signal))
     }
-    recorder.start(250)
+    try { recorder.start(250) } catch (reason) { dispose(); throw reason }
+    recording.current = recorder
+    signal.addEventListener('abort', abortRecording, { once: true })
     setActivity('listening')
     const start = performance.now()
     let lastVoice = start
@@ -159,13 +181,14 @@ export function Student({ course }: { course: Course }) {
       if ((hasVoice && now - lastVoice > 1450) || (!hasVoice && now - start > 9500) || now - start > 39500) {
         recorder.stop()
       } else {
-        frame.current = requestAnimationFrame(sample)
+        frame = requestAnimationFrame(sample)
       }
     }
-    frame.current = requestAnimationFrame(sample)
+    frame = requestAnimationFrame(sample)
   }
 
   async function renderTurn(value: Exam, signal: AbortSignal) {
+    if (signal.aborted) return
     if (value.input_mode === 'text') { setActivity('idle'); return }
     if (value.state === 'stopped' || value.state === 'error') { release(); setActivity('idle'); return }
     if (value.state === 'finished') {
@@ -192,10 +215,11 @@ export function Student({ course }: { course: Course }) {
         mode: fields.get('mode'), language: fields.get('language'), length: Number(fields.get('length')),
         consent: fields.has('consent'), input_mode: inputMode,
       }, signal)
+      if (signal.aborted) return
       focusQuestion.current = true
       update(value)
       await renderTurn(value, signal)
-    } catch (reason) { if (!current.current) release(); showError(reason, signal) }
+    } catch (reason) { if (!signal.aborted && !current.current) release(); showError(reason, signal) }
     finally { starting.current = false; setBusy(false) }
   }
 
@@ -203,11 +227,19 @@ export function Student({ course }: { course: Course }) {
     const value = current.current
     if (!value) return
     const signal = cancel()
-    setBusy(false); setError('')
+    setBusy(false); setError(''); setNotice('')
     try {
-      if (value.input_mode === 'voice' && action !== 'stop') await enableMic(signal)
+      if (action === 'stop') {
+        release()
+        const stopped = await api<Exam>('/exams/' + value.id + '/control', 'POST',
+          { action: 'stop', revision: value.revision }, signal)
+        if (!signal.aborted) update(stopped)
+        return
+      }
+      if (value.input_mode === 'voice') await enableMic(signal)
       // The server can advance while a browser request is canceled, so recover its current revision first.
       const server = await api<Exam>('/exams/' + value.id, 'GET', undefined, signal)
+      if (signal.aborted) return
       update(server)
       if (final(server.state)) { await renderTurn(server, signal); return }
       if (action === 'resume' && server.state === 'next') { await renderTurn(server, signal); return }
@@ -217,6 +249,7 @@ export function Student({ course }: { course: Course }) {
       }
       const command = ['resume', 'interrupt'].includes(action) ? 'repeat' : action
       const next = await api<Exam>('/exams/' + server.id + '/control', 'POST', { action: command, revision: server.revision }, signal)
+      if (signal.aborted) return
       if (value.input_mode === 'text') focusQuestion.current = true
       update(next)
       await renderTurn(next, signal)
@@ -232,13 +265,14 @@ export function Student({ course }: { course: Course }) {
     try {
       const next = await api<Exam>('/exams/' + value.id + '/text-answer', 'POST',
         { revision: value.revision, text: answer }, signal)
+      if (signal.aborted) return
       setAnswer('')
       focusQuestion.current = true
       update(next)
     } catch (reason) {
       if (!signal.aborted) {
         const latest = await api<Exam>('/exams/' + value.id, 'GET', undefined, signal).catch(() => null)
-        if (latest) update(latest)
+        if (latest && !signal.aborted) update(latest)
       }
       showError(reason, signal)
     } finally { if (!signal.aborted) { setBusy(false); setActivity('idle') } }
@@ -247,8 +281,9 @@ export function Student({ course }: { course: Course }) {
   const it = exam?.language === 'it'
   function toggleAudio() {
     const player = audio.current
+    const signal = pending.current.signal
     if (!player?.src) return
-    if (player.paused) void player.play().catch(reason => showError(reason, pending.current.signal))
+    if (player.paused) void player.play().catch(reason => showError(reason, signal))
     else player.pause()
   }
 

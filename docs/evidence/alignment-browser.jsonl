@@ -1,0 +1,4 @@
+{"data": "synthetic audio and stub answer responses", "language": "en", "mode": "training", "action": "Repeat / resume", "stale_audio": "discarded", "silence_and_late_answer": false}
+{"data": "synthetic audio and stub answer responses", "language": "en", "mode": "simulation", "action": "Speak now", "stale_audio": "discarded", "silence_and_late_answer": true}
+{"data": "synthetic audio and stub answer responses", "language": "it", "mode": "training", "action": "Interrompi sessione", "stale_audio": "discarded", "silence_and_late_answer": false}
+{"data": "synthetic audio and stub answer responses", "language": "it", "mode": "simulation", "action": "reload", "stale_audio": "discarded", "silence_and_late_answer": false}

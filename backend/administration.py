@@ -1,6 +1,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import StringConstraints
 
 from .auth import account, password_hash, require, token_hash
 from .db import audit, db
@@ -9,17 +10,20 @@ from .questions import Blankless, Input
 router = APIRouter(prefix="/api/accounts")
 Actor = Annotated[dict, Depends(account)]
 Role = Literal["administrator", "professor", "student", "auditor"]
-ACCOUNT_FIELDS = "id,username,role,disabled"
+DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+ACCOUNT_FIELDS = "id,username,display_name,role,disabled"
 
 
 class NewAccount(Input):
     username: Blankless
+    display_name: DisplayName | None = None
     password: Blankless | None = None
     role: Role
 
 
 class AccountUpdate(Input):
     username: Blankless
+    display_name: DisplayName | None = None
     role: Role
     password: Blankless | None = None
     disabled: bool | None = None
@@ -45,8 +49,9 @@ def create_account(data: NewAccount, actor: Actor):
     require(actor, "administrator")
     encoded = encode_password(data.password)
     with db() as conn:
-        row = conn.execute(f"""INSERT INTO accounts(username,password_hash,role) VALUES (%s,%s,%s)
-                               RETURNING {ACCOUNT_FIELDS}""", (data.username, encoded, data.role)).fetchone()
+        row = conn.execute(f"""INSERT INTO accounts(username,display_name,password_hash,role) VALUES (%s,%s,%s,%s)
+                               RETURNING {ACCOUNT_FIELDS}""",
+                           (data.username, data.display_name, encoded, data.role)).fetchone()
         audit(conn, actor["id"], None, "account.created", account_id=row["id"])
     return row
 
@@ -66,7 +71,7 @@ def read_account(uid: int, actor: Actor):
         return get_account(conn, uid)
 
 
-def update_account(conn, actor, old, username, role, disabled, encoded=None, keep_session=""):
+def update_account(conn, actor, old, username, display_name, role, disabled, encoded=None, keep_session=""):
     uid = old["id"]
     role_changed = old["role"] != role
     if uid == actor["id"] and (role_changed or disabled):
@@ -85,9 +90,9 @@ def update_account(conn, actor, old, username, role, disabled, encoded=None, kee
     if disabled or role_changed or encoded is not None:
         conn.execute("DELETE FROM login_sessions WHERE actor=%s AND token_hash<>%s", (uid, keep_session))
     return conn.execute(f"""UPDATE accounts
-                            SET username=%s, role=%s, disabled=%s, password_hash=coalesce(%s,password_hash)
+                            SET username=%s, display_name=%s, role=%s, disabled=%s, password_hash=coalesce(%s,password_hash)
                             WHERE id=%s RETURNING {ACCOUNT_FIELDS}""",
-                        (username, role, disabled, encoded, uid)).fetchone()
+                        (username, display_name, role, disabled, encoded, uid)).fetchone()
 
 
 @router.put("/{uid}")
@@ -98,7 +103,8 @@ def edit_account(uid: int, data: AccountUpdate, actor: Actor, request: Request):
         old = get_account(conn, uid, lock=True)
         disabled = old["disabled"] if data.disabled is None else data.disabled
         keep_session = token_hash(request.cookies["aiuto_session"]) if uid == actor["id"] else ""
-        row = update_account(conn, actor, old, data.username, data.role, disabled, encoded, keep_session)
+        name = data.display_name if "display_name" in data.model_fields_set else old["display_name"]
+        row = update_account(conn, actor, old, data.username, name, data.role, disabled, encoded, keep_session)
         audit(conn, actor["id"], None, "account.updated", account_id=uid, role=row["role"], disabled=row["disabled"])
         return row
 
@@ -109,6 +115,6 @@ def deactivate_account(uid: int, actor: Actor):
     with db() as conn:
         old = get_account(conn, uid, lock=True)
         if not old["disabled"]:
-            update_account(conn, actor, old, old["username"], old["role"], True)
+            update_account(conn, actor, old, old["username"], old["display_name"], old["role"], True)
             audit(conn, actor["id"], None, "account.deactivated", account_id=uid)
         return {"ok": True}

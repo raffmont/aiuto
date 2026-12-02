@@ -1,0 +1,19 @@
+# Synthetic API probe, isolated CPU stack aiuto-review, no model files (2 December 2026)
+start 200 ready
+text-answer 503 {"detail":"Local evaluation unavailable. Reload the current question to try again."}
+after asking 2
+stop 200 stopped
+voice start 200
+speech 503 {"detail":"Local speech synthesis unavailable. Use the written question or typed answers."}
+listen 200 listening
+bad audio 422 {"detail":"Could not read the audio"}
+after listening
+dash 200 [('years', 1), ('topics', 1), ('objectives', 1), ('sources', 2), ('imports', 3), ('versions', 16), ('jobs', 0), ('analytics', 2), ('audit', 50)]
+export 200 ['account', 'identities', 'courses_owned', 'courses_assigned', 'enrollments', 'recorded_actions', 'practice', 'answers']
+moodle 200 {"imported":4,"flagged":[{"type":"matching","name":"Synthetic unsupported matching","category":"$course$/top/Synthetic a
+bad pdf 422 {"detail":"Could not read the file: Stream has ended unexpectedly"}
+bad txt 422 {"detail":"Could not read the file: text must be UTF-8 encoded"}
+bad xml 200 {"imported":0,"flagged":[{"type":"multichoice","name":"Untitled","category":"","reason":"could not convert string to float: 'abc'","xml":"<question type=\"multi
+bad parent 409 {"detail":"Duplicate or unavailable record"}
+bad map 409 {"detail":"Duplicate or unavailable record"}
+gen bad obj 422 {"detail":"Map at least one teaching source to this objective"}

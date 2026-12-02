@@ -1,0 +1,2 @@
+{"data": "synthetic", "source_version_id": 7, "provenance": "registers.txt", "sha256": "59bfc5e5670897e5eb20b400a98fe0ee4cf702f722b12f3b2d13473f22e98e2f", "matches_original": true}
+{"data": "synthetic", "check": "session admission", "attempted_overlap": 2, "admitted": 1, "second_status": 409, "four_session_load": "unexecuted", "cross_student_read": 404, "sequential_retry": 200}

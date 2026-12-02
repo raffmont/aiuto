@@ -1,0 +1,36 @@
+# Installation and operation
+
+The reference deployment uses Docker Engine and Docker Compose on a host with a CUDA-capable NVIDIA GPU, an appropriate driver, and NVIDIA Container Toolkit. Python 3 and curl are required by the host tools. Plan for about 7 GB of model weights in addition to container images, database storage, and backups. Image builds and explicit model provisioning require access to their package and artifact registries.
+
+## Provision the application
+
+From the checkout, run:
+
+```sh
+./aiuto doctor
+./aiuto bootstrap
+./aiuto models
+./aiuto start
+./aiuto status
+```
+
+`doctor` reports Compose, the Docker daemon, the GPU and disk availability. `bootstrap` creates a private `.env` when absent, generates initial passwords and builds the application image. `models` materializes the pinned inference assets under `.models` and verifies their checksums. `start` checks the required assets and waits for Compose services. PostgreSQL uses a named volume. The migration service applies the pending schema revisions before the application starts.
+
+For a new demonstration stack, run `./aiuto seed` to install synthetic accounts and a course. For an institutional deployment, follow [Configuration](configuration.md) before provisioning users. Run `./aiuto test` after rebuilding or upgrading.
+
+## Access and upgrades
+
+Compose publishes the web service on host loopback. On a remote host, forward the port from a trusted workstation or use an institutional HTTPS reverse proxy. The browser origin must match `AIUTO_ORIGIN`, including scheme and port. Valid local access supports microphone permissions on localhost.
+
+```sh
+ssh -N -L 8780:127.0.0.1:8780 user@deployment-host
+```
+
+Before upgrades, store a private PostgreSQL custom-format backup and check its archive index. Test restoration in a separate database. Back up `.env` independently with restricted access. Rebuild with `./aiuto bootstrap`, start the updated containers, and verify service health, schema revision and the test suite. Invoke `./aiuto models` explicitly when the release changes the asset manifest.
+
+```sh
+umask 077
+docker compose exec -T db pg_dump -U aiuto -Fc aiuto > /path/to/private/aiuto.dump
+```
+
+`./aiuto stop` stops containers and preserves the database volume. Keep database archives, credentials, inference assets and temporary runtime artifacts outside version control.

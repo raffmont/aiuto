@@ -71,6 +71,9 @@ def version_action(cid: int, vid: int, data: Action, actor: Actor):
             flags = version["flags"]
             needs_validation = not flags.get("exact_evidence") or flags.get("ambiguity") or flags.get("duplicate")
             needs_validation = needs_validation or flags.get("grounded") is False
+            needs_validation = needs_validation or (
+                version["item"]["kind"] == "truefalse" and flags.get("truth_verified") is not True
+            )
             if data.action == "approve" and needs_validation and not data.rationale:
                 raise HTTPException(422, "Document the professor’s validation before approval")
             state = "approved" if data.action == "approve" else "rejected"

@@ -1,0 +1,18 @@
+test_clarification_does_not_require_graded_feedback (test_core.AssessmentTests.test_clarification_does_not_require_graded_feedback) ... ok
+test_import_safety (test_core.AssessmentTests.test_import_safety) ... ok
+test_missing_coaching_uses_the_validated_rubric_score (test_core.AssessmentTests.test_missing_coaching_uses_the_validated_rubric_score) ... ok
+test_moodle_semantics_and_flagged_type (test_core.AssessmentTests.test_moodle_semantics_and_flagged_type) ... ok
+test_rubric_and_question_types (test_core.AssessmentTests.test_rubric_and_question_types) ... ok
+test_scoring_and_student_projection (test_core.AssessmentTests.test_scoring_and_student_projection) ... ok
+test_truefalse_verification_checks_the_key_against_an_independent_cited_verdict (test_core.AssessmentTests.test_truefalse_verification_checks_the_key_against_an_independent_cited_verdict) ... ok
+test_published_version_is_immutable (test_database.DatabaseTests.test_published_version_is_immutable) ... ok
+test_queue_prefers_live_evaluation_and_skips_canceled_jobs (test_database.DatabaseTests.test_queue_prefers_live_evaluation_and_skips_canceled_jobs) ... ok
+test_retirement_preserves_existing_exam_selection (test_database.DatabaseTests.test_retirement_preserves_existing_exam_selection) ... ok
+test_academic_subjects (test_sso.AcademicIdentityTests.test_academic_subjects) ... ok
+test_rejects_wrong_domain_tenant_issuer_audience_nonce_and_expiry (test_sso.AcademicIdentityTests.test_rejects_wrong_domain_tenant_issuer_audience_nonce_and_expiry) ... ok
+test_rejects_wrong_signing_algorithm (test_sso.AcademicIdentityTests.test_rejects_wrong_signing_algorithm) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.055s
+
+OK

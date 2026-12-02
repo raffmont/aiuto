@@ -149,3 +149,9 @@ main:focus, .examiner h2:focus { outline: 3px solid var(--focus); outline-offset
   .tabs button[aria-current] { border-bottom-color: ButtonText; }
   :focus-visible, main:focus, .examiner h2:focus { outline-color: Highlight; }
 }
+
+.directory-list {
+  max-height: 18rem;
+  overflow-y: auto;
+  padding-inline-end: 6px;
+}

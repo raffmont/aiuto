@@ -177,11 +177,17 @@ def speech(eid: int, revision: int, actor: Actor):
                                       ORDER BY attempt DESC LIMIT 1""", (eid, exam["position"])).fetchone()
                 if row:
                     text = row["feedback"][:1000] + " " + text
-    audio = synthesize(text[:2000], exam["language"])
+    if not text.strip():
+        raise HTTPException(409, "Speech unavailable")
+    try:
+        audio = synthesize(text[:2000], exam["language"])
+    except Exception as exc:
+        logger.warning("Exam %s speech synthesis failed (%s)", eid, type(exc).__name__)
+        raise HTTPException(503, "Local speech synthesis unavailable. Use the written question or typed answers.") from exc
     with db() as conn:
         if get_exam(conn, actor, eid)["revision"] != revision:
             raise HTTPException(409, "This turn has changed")
-    return Response(audio, media_type="audio/wav")
+    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 def evaluate_answer(eid, exam, actor, transcript):

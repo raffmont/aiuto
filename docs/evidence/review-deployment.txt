@@ -1,0 +1,14 @@
+# Target upgrade, 2 December 2026 (Europe/Rome). Synthetic inputs only.
+host: Ubuntu 24.04.4 LTS x86-64, RTX 4080 SUPER 16376 MiB, Compose project aiuto
+pre-upgrade: pg_dump -Fc to .runtime/pre-review-20261202-224038.dump (mode 600), pg_restore --list 160 entries
+rollback image: aiuto-app:rollback-20261202-224038 = sha256:0ba6483695000f51bfd809575cbc9883d798d529acfcdc0feb435f3a2816d394
+sync: rsync --delete excluding .env .models .docker-data .runtime .git node_modules frontend/dist __pycache__ branding/logo.*
+./aiuto bootstrap: exit 0, aiuto-app:local = sha256:842092c9f5fe765989caa5d9ca694447a485eeb16efb9548d33ed4957cd2c68c
+./aiuto start: db, llm healthy (not recreated, up 11 h); migrate exited 0; web healthy; worker, maintenance running
+migrations applied: 1 2 3 4 5
+GET /api/health on loopback: 200; GET /: 200
+./aiuto test: Ran 18 tests, OK
+in-container model check (no database writes):
+  synthetic tts bytes 292908 0.97 s
+  stt words 19 1.19 s
+  evaluation clarify False total 100 0.64 s

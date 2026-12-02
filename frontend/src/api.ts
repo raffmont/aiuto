@@ -5,7 +5,7 @@ export type SiteSettings = {
   upload_mib: number; transcript_days: number; practice_days: number; audit_days: number;
 }
 export type Actor = { id: number; username: string; role: string; csrf: string }
-export type Course = { id: number; title: string; synthetic: boolean }
+export type Course = { id: number; title: string; synthetic: boolean; owner?: number; professor_ids?: number[] }
 export type Option = { text: string; fraction: number; feedback: string }
 export type Evidence = { source_id: number; quote: string }
 export type Item = {

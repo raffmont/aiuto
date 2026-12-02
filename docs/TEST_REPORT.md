@@ -1,5 +1,93 @@
 # AIuto acceptance report
 
+## Review, fixes and target upgrade on 2 December 2026
+
+All inputs in this run were synthetic. A CPU-only check ran on macOS arm64 with Docker Engine 28.5.2 as the separate Compose project `aiuto-review` (db, migrate, web and maintenance, loopback port 18790, own volume, no model files). Image `aiuto-app:review` was `sha256:ab284d21a34581b0c3f135e188b491128820c3f87a6961f0165f751f9deafb7f`. The workspace had no Git metadata; the published branch identifies the tested snapshot.
+
+### Defects found and fixed
+
+| Area | Observed before | Change | Verification |
+| --- | --- | --- | --- |
+| Spoken prompt | `GET /api/exams/{eid}/speech/{rev}` returned an unhandled 500 when Kokoro assets were missing | Synthesis failures and empty text return 503 or 409 with a usable message; state is unchanged | Probe: 503 with hint ([probe](evidence/review-probe.txt)) |
+| Answer evaluation | A truncated or non-JSON model reply failed the turn without the retry applied to invalid decisions | `evaluate` retries malformed output once | New unit test `test_malformed_model_output_is_retried_once` |
+| Audio decoding | The PyAV resampler was not flushed, dropping the final samples of every 44.1 kHz answer (15,984 of 16,000 for a 1 s tone) | Flush the resampler after decoding | New unit test, exact 16,000 samples |
+| Source upload | PDF, text and Moodle parsing ran inside the course row lock, blocking course writes during long imports; non-UTF-8 text produced a raw codec error | Parse first, then re-check access and write in a short transaction; clear UTF-8 message | Probe: Moodle fixture 200, damaged PDF 422, non-UTF-8 text 422 |
+
+### Results
+
+- `./aiuto test` equivalent on `aiuto-app:review`: 18 tests passed ([log](evidence/review-tests.txt)).
+- API probe with the seeded synthetic course: typed answer without a model returned 503 and restored the turn to `asking`; stop, voice start, listen and invalid audio (422) behaved as specified; dashboard, personal-data export, Moodle import with the flagged matching item, invalid structure parent and source mapping (409) and generation without mapped sources (422) matched the API description ([probe](evidence/review-probe.txt)).
+- Screenshots in `docs/images/` were captured from this stack with `scripts/screenshots.py`. Mermaid figures in [architecture](architecture.md) were checked against `compose.yaml`, migrations 001–005, `backend/exams.py` and `backend/worker.py`.
+
+### Target upgrade
+
+The reference host (Ubuntu 24.04.4, RTX 4080 SUPER) was upgraded in place as Compose project `aiuto`. A private custom-format dump was written first and its archive index listed, and the running image was tagged `aiuto-app:rollback-20261202-224038`. The code was synchronised without `.env`, models, runtime data or Git metadata. `./aiuto bootstrap` and `./aiuto start` recreated web, worker, maintenance and migrate; PostgreSQL and llama.cpp were not recreated. Migration 005 applied. Health and index returned 200 on loopback, and `./aiuto test` passed 18 tests. A synthetic in-container check synthesised an English sentence (0.97 s), transcribed it (19 words, 1.19 s) and evaluated it with the local model (total 100, 0.64 s) without writing to the database ([deployment](evidence/review-deployment.txt)). Rollback: `docker tag aiuto-app:rollback-20261202-224038 aiuto-app:local`, restore the dump into a fresh database if migration 005 must be reverted, and `./aiuto start`.
+
+### Not executed in this run
+
+Browser walkthroughs on the target, a full spoken session through the UI, generation jobs, native Moodle import, load and soak tests, NF-04 latency, and human rating (NF-10) were not repeated. Their status below is unchanged. The live database was not used for record-creating checks.
+
+## Implementation refinement on 2 December 2026
+
+This run used synthetic data on macOS 26.6.2 arm64 with Docker Desktop Engine 28.5.2, Compose 2.40.3, Python 3.12.11, PostgreSQL 17.5, and Chromium 158.0.8127.107. The workspace had no Git metadata for recording a commit or dirty state. The final image was `aiuto-app:alignment-p7eti6` at `sha256:047cd633eb234a1e8fe9e3a4dc861df8056158480370ed459c7bf910ce9c5c68`. The bank and review workflow ran on the preceding image, `sha256:2c9f49a1800685a87f2f70d9058b37f8de42d2636e225d781bf6754b4dcde180`, with the same application code and frontend build. The final rebuild added the corrected browser test harness.
+
+The local Compose project `aiuto-alignment-p7eti6` used its own image tag, networks and database volume with port `127.0.0.1:18784`. Only PostgreSQL, migration, web and maintenance were started. The candidate had no GPU, driver or model runtime in this run. The GPU deployment and its assessment data were outside the verification scope. The previous target results below are baseline evidence.
+
+| Reference | SHA-256 |
+| --- | --- |
+| Formal requirements | `d294047e934858fff31dd5094e42fbebc1313828adbdbfee25d05ce91f3c1ee2` |
+| Implementation brief | `8e31286b096cd7deecd439bd46d1f040d6df413186ead6517f72f194c45c62ad` |
+| Independent audit protocol | `0bb54d14014ba6b78ef8e785a76ba88fc60b6181fd48ce299aba442b4509cc07` |
+| Implementation alignment attachment | `2e3345b9b8b7ea31b6e594893d5e9c07806b4bf87909498021cbaa30862cd37b` |
+
+### Candidate acceptance evidence
+
+| ID | Level | Status | Expected and observed result |
+| --- | --- | --- | --- |
+| FR-01 | SHALL | PASS | Course ownership, enrollment and role restrictions enforced. Cross-course, unauthorized student and auditor writes were denied. [Bank](evidence/alignment-bank.jsonl), [review](evidence/alignment-review.jsonl) |
+| FR-02 | SHALL | PASS | Course, year, topic and objective persisted. The API reloaded the renamed curriculum. [Bank](evidence/alignment-bank.jsonl) |
+| FR-03 | SHALL | PASS | Public HTML and supported upload formats imported. Example Domain returned 200, the API imported PDFs and Markdown, and the synthetic review resolved an exact text citation. The version ID, filename provenance and SHA-256 matched the uploaded text. Extraction also passed for UTF-8 text. [Bank](evidence/alignment-bank.jsonl), [operations](evidence/alignment-operations.jsonl), [suite](evidence/alignment-tests.txt) |
+| FR-04 | SHALL | PASS | The mixed Moodle fixture imported four supported items and flagged matching. The semantic round-trip passed. [Bank](evidence/alignment-bank.jsonl), [suite](evidence/alignment-tests.txt) |
+| FR-05 | SHALL | PASS | The objective reloaded with both mapped sources on the dashboard API. [Bank](evidence/alignment-bank.jsonl) |
+| FR-06 | SHALL | NOT_TESTED | Five grounded drafts from the local model are required. No model ran on the candidate. |
+| FR-07 | SHALL | NOT_TESTED | Candidate evidence includes Moodle-supported fixture types and unit checks. Generation and quality review across all five types remain outstanding. |
+| FR-08 | SHALL | NOT_TESTED | Stub verdicts exercised correct, mismatched, missing, fabricated, insufficient and contradictory citation cases. A candidate model run must check separate grounding, ambiguity and duplicate flags on defective items. [Suite](evidence/alignment-tests.txt) |
+| FR-09 | SHALL | PASS | The API approved a reviewed draft, created a child, rejected it and exported the approved parent. An unchecked true/false draft with an exact source citation required an explicit rationale. Professor UI review on the candidate remains unexecuted. [Bank](evidence/alignment-bank.jsonl), [review](evidence/alignment-review.jsonl) |
+| FR-10 | SHALL | PASS | Draft and rejected publication failed. Student fields excluded keys and withheld unpublished versions. Database tests confirmed published immutability and preserved historical selections on retirement. [Bank](evidence/alignment-bank.jsonl), [review](evidence/alignment-review.jsonl), [suite](evidence/alignment-tests.txt) |
+| FR-11 | SHALL | NOT_TESTED | Candidate export and parser round-trip passed. Native Moodle import of the candidate artifact remains unexecuted. [Bank](evidence/alignment-bank.jsonl), [suite](evidence/alignment-tests.txt) |
+| FR-12 | SHALL | PASS | Eight written fixture questions were returned, restricted to the student field allowlist. [Bank](evidence/alignment-bank.jsonl) |
+| FR-13 | SHALL | PASS | Chromium launched both modes in both languages through the real exam API. Speech responses were stubbed. [Browser](evidence/alignment-browser.jsonl) |
+| FR-14 | SHALL | BLOCKED | A consenting participant with a physical microphone and speaker is needed for each language. Chromium used synthetic audio and stub responses. |
+| FR-15 | SHALL | NOT_TESTED | Chromium discarded late speech after repeat, interrupt, stop and reload. An injected silence result restarted capture, and a delayed answer response after stop was discarded. Real local audio and spoken commands remain unexecuted. [Browser](evidence/alignment-browser.jsonl) |
+| FR-16 | SHALL | PASS | Server-side score validation returned 75/100 for the known rubric and rejected negative, out-of-bounds, Boolean and extra values. [Suite](evidence/alignment-tests.txt) |
+| FR-17 | SHALL | NOT_TESTED | Immediate training feedback and deferred simulation feedback require completed candidate evaluation turns. |
+| FR-18 | SHALL | NOT_TESTED | Candidate avatar and voice-only behavior were outside the targeted browser race assertions. |
+| FR-19 | SHALL | NOT_TESTED | Verify that a completed candidate workflow updates authorized professor analytics. |
+| FR-20 | SHALL | NOT_TESTED | Database scheduling tests passed for live priority and canceled-job exclusion. Persistent cancellation during actual model inference was unexecuted. [Suite](evidence/alignment-tests.txt) |
+| FR-21 | SHALL | NOT_TESTED | Fresh migrations, seed, build, stop, restart and backup recovery passed in the CPU project. The full model-enabled bootstrap and start remain unexecuted. |
+| NF-01 | SHALL | NOT_TESTED | Candidate database port stayed private. The model service and local inference engines were outside this run. |
+| NF-02 | SHALL | NOT_TESTED | The existing license inventory remains available. No fresh package or model license audit ran. |
+| NF-03 | SHALL | NOT_TESTED | The 20-minute oral session with target GPU telemetry was unexecuted. |
+| NF-04 | SHOULD | NOT_TESTED | End-of-turn to audible playback, interruption to audible cessation, and GPU peak were unmeasured. The run did not collect 30 measured turns per language. |
+| NF-05 | SHOULD | FAIL | The API admitted one active session and returned 409 to a second enrolled student. The second student could start after the first stopped and could not read the first student's session. Four-session load and GPU contention were unexecuted. [Operations](evidence/alignment-operations.jsonl) |
+| NF-06 | SHALL | NOT_TESTED | Cross-course, role, CSRF, private URL and XML DTD checks passed. Fresh coverage of rendered imported text, untrusted model inputs and deployment secret protection remains incomplete. [Bank](evidence/alignment-bank.jsonl), [suite](evidence/alignment-tests.txt) |
+| NF-07 | SHALL | NOT_TESTED | Candidate consent, transcript expiry, export and deletion with evaluated answers remain unexecuted. |
+| NF-08 | SHALL | PASS | Chromium used localhost with microphone access. Compose published only the web port on loopback. [Browser](evidence/alignment-browser.jsonl) |
+| NF-09 | SHALL | NOT_TESTED | The data and logs are labeled synthetic. A candidate UI check of all formative-only labels remains unexecuted. |
+| NF-10 | SHOULD | BLOCKED | No independent human ratings were available. Sample size and rater count were zero. MAE, weighted kappa and the unsupported-claim rate are unmeasured. |
+| NF-11 | SHALL | NOT_TESTED | A fresh keyboard and error walkthrough across both workspaces remains unexecuted. |
+| NF-12 | SHALL | PASS | The pinned build completed, the PostgreSQL volume survived restart, and a custom-format dump restored into a separate database with 12 active publications and six synthetic exam records. Model checksum verification is baseline evidence. |
+
+### Commands and verdicts
+
+- Isolated project setup used a private synthetic env file, a separate app image tag for every app service, and a Compose override that removed GPU reservations and bind mounts from web. `docker compose config --format json` confirmed isolation before launch. `docker compose build web`, `docker compose up -d --wait db migrate web maintenance`, `./aiuto seed`, `./aiuto status`, `./aiuto stop`, and the repeat `up` and seed succeeded. `./aiuto test` passed all 13 tests after the final rebuild. The Docker and local frontend production builds passed with Vite's existing large-chunk warning. `pg_dump -Fc` and `pg_restore --exit-on-error` ran against separate synthetic databases in that project.
+- `docker compose exec -T web python -m backend.smoke bank` passed. The separate API review used a synthetic source, checked approval and publication statuses, and compared the student projection before publication, after publication and after retirement. `AIUTO_BROWSER_URL=http://localhost:18784 python3 -u tests/browser_turn_races.py` read the private synthetic env file from stdin and passed all four cases with Chrome. Credentials and the disposable dump are excluded from the evidence.
+- **Full acceptance — not achieved.** Run the remaining SHALL scenarios on the candidate GPU build with model checksums, target telemetry and consenting participants. Pipecat SmallWebRTCTransport with Silero turn detection and streaming TTS, and the SQLAlchemy/Alembic migration decision, remain open. No architecture deviation was approved in this run.
+- **Demo readiness — NOT READY under the supplied criteria.** The same-build professor review to Moodle export and spoken student exam with professor analytics was unexecuted. Run it on a model-enabled isolated stack and repeat the remaining security and privacy checks. Live institutional sign-in and GDPR review still require institutional participation.
+- **SHOULD targets.** NF-04 was unexecuted. Measure client playback and interruption on the target with 30 turns per language after warm-up, separate stage timings and GPU telemetry. NF-05 misses the two- and four-session target under the one-session constraint. Test progressively if concurrency is implemented. NF-10 is blocked on qualified independent ratings of held-out bilingual answers.
+
+## Baseline target evidence
+
 Target checked on 2 December 2026 in Europe/Rome. The host ran Ubuntu 24.04.4 LTS x86-64, Docker Engine 29.5.2, Compose 5.1.4 and an RTX 4080 SUPER with 16,376 MiB VRAM. All assessment content and automated audio in the run were synthetic. PASS means the stated evidence was observed. FAIL means a check ran and missed its criterion. BLOCKED means a required external input was unavailable. NOT_TESTED means the check was not executed.
 
 | ID | Status | Observed evidence |
@@ -82,3 +170,23 @@ Synthetic UTF-8 uploads at 9 MiB and exactly 50 MiB succeeded, and extracted tex
 ### Deployment on Rainbow
 
 A private pre-deployment database archive passed `pg_restore --list`, and the preceding application image was tagged `aiuto-app:rollback-li5UMQ`. PostgreSQL and the local language-model service kept their running containers. The database advanced from migration 003 to 004. The deployed image was `sha256:dd6b0e3f31b511b14680b4c15cc622364d7b3d539feb0280540ce6d119f2a0eb`. The app’s loopback health endpoint returned HTTP 200 and its site settings reported 50 MiB. All 12 tests in `./aiuto test` passed on the isolated release candidate and again after deployment. The local workspace’s frontend build and its separate 13-test isolated suite also passed. Synthetic account, course, and upload mutations ran in the isolated stack. Live inference, institutional sign-in, and third-party reverse proxies were outside this release check.
+
+## Professor and course directories
+
+The 2 December 2026 verification used the local Compose project `aiuto-admin-directory-check`, with synthetic accounts, a separate PostgreSQL volume and loopback port 18787. The isolated image was `sha256:eebc9ad555fd363245293faf81b49f050b835f5e626fbd7ba063ab50f7cf5634`. The database was seeded under migration 004, then the rebuilt image applied migration 005. The pre-existing professor account remained visible by username. The frontend build and all 13 tests from `./aiuto test` passed.
+
+Chromium displayed the professor and course lists, supported course-title search, and opened the corresponding edit forms. With synthetic professors, case-insensitive search matched a display name containing an accented character and matched a username. The administrator assigned a lead and an additional professor, saved the assignment after filtering the selected person out of view, and removed the additional assignment. The assigned professor gained and then lost course access as expected.
+
+HTTP checks confirmed that the account directory denied professor and student sessions, that the student course list retained its three-field projection, and that omitting an existing display name in an account update preserved it. An explicit null cleared it. All nine documentation files were present with the requested lowercase filenames, and their local links resolved. This check covered the local rebuild and synthetic workflow. It did not run live inference, institutional sign-in, or a new Moodle integration trial.
+
+## Long PDF import
+
+On 2 December 2026, an isolated local Compose project rebuilt image `sha256:b2a3491c678d5c74d5cdeb4b90831bb32379d1d97a565082d6814e5b5c687f06`. All 16 tests passed after rebuilding. Synthetic PDFs verified import past the former 200-page limit, distinct encryption and page-limit errors, and enforcement of a cumulative extracted-text limit across pages.
+
+The user-supplied manuscript was a separate, non-synthetic input. Its unencrypted PDF contained 484 pages and was 15,470,315 bytes. The local Sources upload endpoint returned HTTP 200 and the saved record contained 822,842 extracted characters. The saved source hash matched the original upload and the saved text hash matched a direct extraction of all pages. The manuscript was verified on the local isolated stack. Production deployment, model generation from the manuscript, and OCR were outside this check.
+
+## Long PDF deployment on Rainbow
+
+The live app on Rainbow was still running the previous 200-page importer. On 2 December 2026, Rainbow rebuilt the deployed baseline with the PDF correction and verified the image in an isolated Compose project. A synthetic 484-page PDF returned HTTP 200, stored 869,262 extracted characters, and matched the upload hash. The user-supplied manuscript was verified only in a separate local test.
+
+Rainbow deployed `sha256:0ba6483695000f51bfd809575cbc9883d798d529acfcdc0feb435f3a2816d394`. The app returned HTTP 200 from its health endpoint, the running web container reported the 600-page, 1,500,000-character, and 50 MiB limits, and all 12 tests in Rainbow’s suite passed both before and after the rollout. PostgreSQL and the local language-model service retained their running containers, and the schema version stayed the same. The previous application image was retained as `aiuto-app:rollback-pdf-VnirmB`.

@@ -202,7 +202,7 @@ function Bank({ data, base, run, actor }: { data: Dashboard; base: string; run: 
   const action = (action: string) => void run(() => api(base + '/versions/' + selected + '/action', 'POST', { action, rationale: reason || null }))
   const save = (item: Item, objective_id: number | null) => run(async () => {
     const result = await api<{ id: number }>(base + '/versions', 'POST', { item, objective_id, parent_id: version?.id ?? null })
-    setSelected(result.id); setEdit(false)
+    setSelected(result.id); setEdit(false); setReason('')
   })
   return <>
     <Panel title="Question bank">
@@ -226,6 +226,13 @@ function Bank({ data, base, run, actor }: { data: Dashboard; base: string; run: 
           {' · '}Duplicates: {version.flags.duplicate ? 'Version ' + version.flags.duplicate : 'No exact match'}</p>
         {typeof version.flags.notes === 'string' && <p>{version.flags.notes}</p>}
         {typeof version.flags.ambiguity_notes === 'string' && <p>{version.flags.ambiguity_notes}</p>}
+        {version.item.kind === 'truefalse' && <p>
+          Independent true/false model check. {version.flags.truth_verified === true
+            ? 'Key matches the verdict and cited evidence.'
+            : version.status === 'draft' ? 'Document validation of the key against the source before approval.' : 'No matching model verdict recorded.'}
+          {typeof version.flags.truth_verdict === 'string' && <> Verdict: {version.flags.truth_verdict}.</>}
+          {typeof version.flags.truth_notes === 'string' && <> {version.flags.truth_notes}</>}
+        </p>}
         {actor.role === 'professor' && version.status === 'draft' && <label>Review rationale<textarea value={reason} onChange={e => setReason(e.target.value)} /></label>}
         <div className="toolbar">
           {writable && <button className="secondary" onClick={() => setEdit(true)}>Edit as new version</button>}

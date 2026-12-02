@@ -6,3 +6,5 @@
 - The Moodle result comes from Moodle 4.5.4's native importer in an isolated database and network. The browser results use Chromium's synthetic microphone.
 - The soak files contain the session milestones and 1,260 one-second host GPU samples. The host telemetry includes overlapping benchmark activity.
 - The verification file records the separate grounding and ambiguity decisions for deliberately defective synthetic questions. The recovery result records the restored active publication count.
+- Files prefixed with `alignment-` contain fresh synthetic evidence for the implementation refinement. Browser results use the real API for exam starts and controls, a synthetic microphone, and stub speech and answer responses. Bank and review results use the real API and a disposable database. See the candidate and environment details in the [acceptance report](../TEST_REPORT.md).
+- Files prefixed with `review-` record the 2 December review: the CPU-only test log and API probe from an isolated stack without model files, and the target upgrade with a database-free model check.

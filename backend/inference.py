@@ -1,10 +1,11 @@
 import json
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from pydantic import StrictBool
 
-from .questions import Input, Item, rubric, validate_scores
+from .questions import Evidence, Input, Item, rubric, validate_scores
 
 LLM = "http://llm:8080/v1/chat/completions"
 
@@ -40,16 +41,42 @@ class Ambiguity(Input):
     notes: str
 
 
+class TruthReview(Input):
+    verdict: Literal["true", "false", "insufficient", "contradictory"]
+    citation: Evidence | None
+    notes: str
+
+
 def verify_item(item, sources):
-    review = Review.model_validate(complete("verify", {"item": item, "sources": sources},
+    cited_ids = {entry["source_id"] for entry in item["evidence"]}
+    cited_sources = [source for source in sources if source["id"] in cited_ids]
+    review = Review.model_validate(complete("verify", {"item": item, "sources": cited_sources},
                                             Review.model_json_schema(), 280))
     student_view = {
         "kind": item["kind"], "language": item["language"], "prompt": item["prompt"],
         "choices": [option["text"] for option in item["options"]],
     }
     ambiguity = Ambiguity.model_validate(complete("ambiguity", student_view, Ambiguity.model_json_schema(), 180))
-    return dict(review.model_dump(), ambiguity=review.ambiguity or ambiguity.ambiguity,
-                ambiguity_notes=ambiguity.notes)
+    flags = dict(review.model_dump(), ambiguity=review.ambiguity or ambiguity.ambiguity,
+                 ambiguity_notes=ambiguity.notes)
+    if item["kind"] == "truefalse":
+        truth = TruthReview.model_validate(complete("verify_truth", {
+            "statement": item["prompt"], "language": item["language"], "sources": sources,
+        }, TruthReview.model_json_schema(), 420))
+        key = next(option["text"].casefold() for option in item["options"] if option["fraction"] == 100)
+        citation = truth.citation.model_dump() if truth.citation else None
+        attached = citation is not None and any(
+            entry["source_id"] == citation["source_id"] and citation["quote"] in entry["quote"]
+            for entry in item["evidence"]
+        )
+        exact = attached and any(
+            source["id"] == citation["source_id"] and citation["quote"] in source["text"]
+            for source in cited_sources
+        )
+        verified = truth.verdict == key and exact
+        flags.update(grounded=review.grounded and verified, truth_verified=verified,
+                     truth_verdict=truth.verdict, truth_notes=truth.notes, truth_citation=citation)
+    return flags
 
 
 def generation_schema(kind):
@@ -98,9 +125,7 @@ def draft(payload):
         options.sort(key=lambda option: option["text"].casefold())
     item = Item.model_validate(dict(data, kind=kind, language=language, difficulty=difficulty,
                                     rubric=rubric(language), options=options))
-    relevant = {entry.source_id for entry in item.evidence}
-    evidence = [source for source in payload["sources"] if source["id"] in relevant]
-    return item, verify_item(item.model_dump(), evidence)
+    return item, verify_item(item.model_dump(), payload["sources"])
 
 
 def evaluate(payload, item):
@@ -116,8 +141,9 @@ def evaluate(payload, item):
         "required": ["clarify", "followup", "feedback", "scores"],
     }
     for attempt in range(2):
-        data = complete("evaluate", dict(payload, assessment=item), structure, 200)
         try:
+            # Malformed or truncated model output is retried once, like an invalid decision.
+            data = complete("evaluate", dict(payload, assessment=item), structure, 200)
             if type(data["clarify"]) is not bool:
                 raise ValueError("Invalid examiner decision")
             if data["clarify"]:

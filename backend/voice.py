@@ -37,6 +37,10 @@ def transcribe(data, language):
                     if length > 16000 * 45:
                         raise HTTPException(422, "Answer exceeds 45 seconds")
                     chunks.append(chunk)
+            # Flush samples buffered by the resampler so the end of the answer is kept.
+            for output in resampler.resample(None):
+                chunks.append(output.to_ndarray().reshape(-1))
+                length += chunks[-1].size
     except (av.error.FFmpegError, IndexError, ValueError) as exc:
         raise HTTPException(422, "Could not read the audio") from exc
     if length < 4000:

@@ -1,9 +1,11 @@
 # AIuto demonstration
 
 1. Start and seed using the README. Use the loopback URL or open the SSH tunnel before visiting the site.
+Screenshots of each step are in [Getting started](getting_started.md).
+
 2. Sign in as professor and open Computer Architecture. Inspect the academic year, topic, mapped objective and source coverage. The syllabus is marked as scope only.
 3. In Sources, upload fixtures/mixed.xml. Four supported entries become drafts and the matching entry appears as flagged.
-4. In Generate, select the objective and all five question types. Wait for the worker and open the resulting drafts in Question bank. Examine source passages, flags, and rubric weight.
+4. In Generate, select the objective and all five question types. Wait for the worker and open the resulting drafts in Question bank. Examine source passages, flags, and rubric weight. For true/false drafts, check the keyed option against the source. When the draft lacks a matching cited verdict, record your source-based validation in Review rationale before approval.
 5. Approve a reviewed draft, entering a rationale if requested, then publish. Export the active Moodle bank. Sign in as student and switch to Written preview to inspect the student view.
 6. Start English Training and say an answer after the question. Observe spoken feedback after the turn. Start Italian Simulation and observe feedback at the end. Use Speak now to interrupt playback and Repeat / resume after reconnecting.
 7. Sign back in as professor and inspect Analytics and Audit. The auditor can read course evidence and audit events independently.

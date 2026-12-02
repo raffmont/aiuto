@@ -1,12 +1,14 @@
+import io
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from pydantic import ValidationError
+from pypdf import PdfReader, PdfWriter
 
 from backend import moodle
-from backend.inference import evaluate
-from backend.ingestion import extract, public_html
+from backend.inference import evaluate, verify_item
+from backend.ingestion import PDF_PAGE_LIMIT, extract, public_html
 from backend.questions import Item, public_item, rubric, validate_scores
 
 
@@ -40,6 +42,17 @@ class AssessmentTests(unittest.TestCase):
         self.assertIn("Completeness", result["feedback"])
         self.assertEqual(result["scores"]["total"], 75)
 
+    def test_malformed_model_output_is_retried_once(self):
+        scores = {"Correctness": 30, "Completeness": 20, "Reasoning": 16, "Terminology": 9}
+        decision = {"clarify": False, "followup": False, "feedback": "Synthetic feedback.", "scores": scores}
+        with patch("backend.inference.complete", side_effect=[ValueError("truncated"), decision]) as complete:
+            result = evaluate({"language": "en"}, self.item.model_dump())
+        self.assertEqual(complete.call_count, 2)
+        self.assertEqual(result["scores"]["total"], 75)
+        with patch("backend.inference.complete", side_effect=ValueError("truncated")):
+            with self.assertRaises(ValueError):
+                evaluate({"language": "en"}, self.item.model_dump())
+
     def test_rubric_and_question_types(self):
         with self.assertRaises(ValidationError):
             Item.model_validate(dict(self.item.model_dump(), rubric=[{"name": "a", "weight": 99}]))
@@ -51,6 +64,37 @@ class AssessmentTests(unittest.TestCase):
             Item.model_validate(dict(self.item.model_dump(), kind="essay", options=[
                 {"text": "a", "fraction": 100}
             ]))
+
+    def test_truefalse_verification_checks_the_key_against_an_independent_cited_verdict(self):
+        source = {"id": 12, "text": "The x0 register reads as zero. Writes to x0 are ignored."}
+        item = Item(
+            kind="truefalse", language="en", title="Registers", prompt="The x0 register reads as zero.",
+            answer="True", rubric=rubric("en"),
+            evidence=[{"source_id": 12, "quote": source["text"]}],
+            options=[{"text": "true", "fraction": 100}, {"text": "false", "fraction": 0}],
+        ).model_dump()
+        citation = {"source_id": 12, "quote": "The x0 register reads as zero."}
+        for verdict, quote, expected in [
+            ("true", citation, True),
+            ("true", None, False),
+            ("true", dict(citation, quote="Invented evidence."), False),
+            ("false", citation, False),
+            ("insufficient", None, False),
+            ("contradictory", None, False),
+        ]:
+            with self.subTest(verdict=verdict, citation=quote):
+                responses = [
+                    {"grounded": True, "ambiguity": False, "notes": "Generic review approved the evidence."},
+                    {"ambiguity": False, "notes": "Clear wording."},
+                    {"verdict": verdict, "citation": quote, "notes": "Synthetic verdict."},
+                ]
+                with patch("backend.inference.complete", side_effect=responses) as complete:
+                    flags = verify_item(item, [source])
+                self.assertEqual(flags["grounded"], expected)
+                self.assertEqual(flags["truth_verified"], expected)
+                self.assertEqual(complete.call_args.args[1], {
+                    "statement": item["prompt"], "language": "en", "sources": [source],
+                })
 
     def test_moodle_semantics_and_flagged_type(self):
         items, flagged = moodle.imported(Path("fixtures/mixed.xml").read_bytes(), "en")
@@ -73,6 +117,60 @@ class AssessmentTests(unittest.TestCase):
         self.assertIn("x0 reads as zero", pdf)
         self.assertIn("load-store", extract(Path("fixtures/architecture.md").read_bytes(), "markdown"))
         self.assertIn("UTF-8", extract("Test with UTF-8 characters: attività.".encode(), "text"))
+
+
+class VoiceDecodingTests(unittest.TestCase):
+    def test_resampled_answer_keeps_its_final_samples(self):
+        import numpy as np
+        import soundfile as sf
+        from backend import voice
+
+        rate = 44100
+        tone = (0.2 * np.sin(2 * np.pi * 220 * np.arange(rate) / rate)).astype("float32")  # Synthetic 1 s tone.
+        buffer = io.BytesIO()
+        sf.write(buffer, tone, rate, format="WAV")
+        captured = {}
+
+        class Model:
+            def transcribe(self, samples, **_options):
+                captured["samples"] = len(samples)
+                return [], None
+
+        with patch("backend.voice.whisper", return_value=Model()):
+            self.assertEqual(voice.transcribe(buffer.getvalue(), "en"), "")
+        self.assertEqual(captured["samples"], 16000)
+
+
+class PdfImportTests(unittest.TestCase):
+    @staticmethod
+    def synthetic_pdf(pages, encrypted=False):
+        writer = PdfWriter()
+        sample = PdfReader("fixtures/architecture-sample.pdf").pages[0]
+        for _ in range(pages):
+            writer.add_page(sample)
+        if encrypted:
+            writer.encrypt("synthetic-test-password")
+        with io.BytesIO() as output:
+            writer.write(output)
+            return output.getvalue()
+
+    def test_imports_a_pdf_over_the_previous_page_limit(self):
+        pdf = self.synthetic_pdf(201)
+        self.assertEqual(extract(pdf, "pdf").count("x0 reads as zero"), 201)
+
+    def test_distinguishes_pdf_page_limit_from_encryption(self):
+        with self.assertRaisesRegex(ValueError, "exceeds 600 pages"):
+            extract(self.synthetic_pdf(PDF_PAGE_LIMIT + 1), "pdf")
+        with self.assertRaisesRegex(ValueError, "PDF is encrypted"):
+            extract(self.synthetic_pdf(1, encrypted=True), "pdf")
+
+    def test_pdf_text_limit_counts_across_pages(self):
+        single_page = self.synthetic_pdf(1)
+        pdf = self.synthetic_pdf(2)
+        with patch("backend.ingestion.PDF_TEXT_LIMIT", len(extract(single_page, "pdf")) + 20):
+            self.assertIn("x0 reads as zero", extract(single_page, "pdf"))
+            with self.assertRaisesRegex(ValueError, "PDF text exceeds"):
+                extract(pdf, "pdf")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,30 @@
 
 AIuto (Artificial Intelligence stUdent TutOring) is a self-hosted formative assessment prototype for English and Italian. Professors curate teaching sources and review generated questions. Enrolled students can preview written assessments or practice a spoken exam.
 
+## Documentation
+
+- [Getting started](docs/getting_started.md), [installation](docs/installation.md), and [configuration](docs/configuration.md)
+- [Architecture](docs/architecture.md), [development](docs/development.md), [artificial intelligence](docs/artificial_intelligence.md), and [APIs](docs/apis.md)
+- [Moodle configuration](docs/moodle_configuration.md) and [Moodle import, export, and synchronization](docs/moodle_import_export_synchronization.md)
+
+## At a glance
+
+| Professor question bank | Student typed practice |
+| --- | --- |
+| ![Professor reviewing a published single-choice question with rubric, evidence and review flags](docs/images/06-professor-question-bank.png) | ![Student answering a synthetic oral question by typing](docs/images/10-student-typed-practice.png) |
+
+All screenshots show the synthetic seed course. More views are in [Getting started](docs/getting_started.md), and the [architecture](docs/architecture.md) document has the deployment, data-model and state-machine figures.
+
+```mermaid
+flowchart LR
+  browser["Browser"] -- "loopback port, SSH tunnel or HTTPS proxy" --> web["web: FastAPI + React UI,<br/>Faster-Whisper, Kokoro"]
+  web --> db[("PostgreSQL")]
+  worker["worker: generation queue"] --> db
+  maintenance["maintenance: retention"] --> db
+  web -- "evaluate answers" --> llm["llm: llama.cpp + Qwen3-8B on GPU"]
+  worker -- "generate and verify drafts" --> llm
+```
+
 ## Start with Docker Compose
 
 Install Docker Engine with Compose, a CUDA-capable NVIDIA driver and NVIDIA Container Toolkit, Python 3, and curl. Allow about 7 GB of disk space for model weights plus container images. Bootstrap requires package registries and model setup requires the published artifact hosts. The running model engines use local files.
@@ -39,11 +63,11 @@ For a separately authorized HTTPS reverse proxy, set AIUTO_ORIGIN to the exact H
 
 ## Account and course administration
 
-Administrators can create and edit accounts, reset passwords, change roles, and deactivate or reactivate users. Deactivation revokes sign-in sessions and removes additional teaching assignments. Assign a new lead professor before deactivating a lead or changing their role.
+Administrators can browse and search professor and course lists, create and edit accounts, reset passwords, change roles, and deactivate or reactivate users. Professor accounts can have a display name alongside their unique username. Deactivation revokes sign-in sessions and removes additional teaching assignments. Assign a new lead professor before deactivating a lead or changing their role.
 
-Administrators can create, edit, and archive courses. Each active course has a lead professor and can have additional professors with the same teaching permissions. Archiving hides the course from routine access and preserves its sources, question versions, publications, audit records, and practice history.
+Administrators can create, edit, and archive courses. Each active course has a lead professor and can have additional professors with the same teaching permissions. Search the assignment controls by display name or username. Archiving hides the course from routine access and preserves its sources, question versions, publications, audit records, and practice history.
 
-Teaching-material uploads accept PDF, plain text, Markdown, HTML, and Moodle XML files up to 50 MiB. PDF page and extracted-text limits still apply. Public HTML fetched by URL has an 8 MiB limit. If using a reverse proxy, allow a request body of at least 51 MiB for the teaching-material upload route to accommodate multipart overhead.
+Teaching-material uploads accept PDF, plain text, Markdown, HTML, and Moodle XML files up to 50 MiB. PDFs need readable text and may contain up to 600 pages and 1,500,000 extracted characters. The extracted-text limit for HTML, plain text, and Markdown is 600,000 characters. Public HTML fetched by URL has an 8 MiB limit. If using a reverse proxy, allow a request body of at least 51 MiB for the teaching-material upload route to accommodate multipart overhead.
 
 ## Institutional sign-in
 
@@ -100,4 +124,4 @@ docker compose exec -T db pg_dump -U aiuto -Fc aiuto > /path/to/private/aiuto.du
 
 Back up .env independently with restricted access. Validate restores against a separate database with pg_restore --exit-on-error. Keep the old database available until the restore is verified. Protect and retire database backups according to the same retention policy.
 
-See [demo](docs/DEMO.md), [architecture](docs/ARCHITECTURE.md), [licenses](docs/LICENSES.md), [test report](docs/TEST_REPORT.md), and [limitations](docs/KNOWN_LIMITATIONS.md).
+See [demo](docs/DEMO.md), [architecture](docs/architecture.md), [licenses](docs/LICENSES.md), [test report](docs/TEST_REPORT.md), and [limitations](docs/KNOWN_LIMITATIONS.md).

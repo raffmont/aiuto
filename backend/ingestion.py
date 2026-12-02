@@ -11,6 +11,10 @@ REMOTE_HTML_LIMIT = 8 * 1024 * 1024
 UPLOAD_MIB = 50
 UPLOAD_LIMIT = UPLOAD_MIB * 1024 * 1024
 
+PDF_PAGE_LIMIT = 600
+PDF_TEXT_LIMIT = 1_500_000
+TEXT_LIMIT = 600_000
+
 
 def html_text(data):
     soup = BeautifulSoup(data, "html.parser")
@@ -20,20 +24,35 @@ def html_text(data):
     return content.get_text(" ", strip=True)
 
 
+def pdf_text(data):
+    reader = PdfReader(io.BytesIO(data))
+    if reader.is_encrypted:
+        raise ValueError("PDF is encrypted. Upload an unencrypted copy.")
+    if len(reader.pages) > PDF_PAGE_LIMIT:
+        raise ValueError(f"PDF exceeds {PDF_PAGE_LIMIT} pages. Upload it in smaller sections.")
+
+    with io.StringIO() as output:
+        for index, page in enumerate(reader.pages):
+            text = (page.extract_text() or "").replace("\x00", "")
+            separator = "\n\n" if index else ""
+            if output.tell() + len(separator) + len(text) > PDF_TEXT_LIMIT:
+                raise ValueError(f"PDF text exceeds {PDF_TEXT_LIMIT:,} characters. Upload it in smaller sections.")
+            output.write(separator)
+            output.write(text)
+        return output.getvalue()
+
+
 def extract(data, kind):
     if kind == "html":
         body = html_text(data)
     elif kind == "pdf":
-        reader = PdfReader(io.BytesIO(data))
-        if reader.is_encrypted or len(reader.pages) > 200:
-            raise ValueError("PDF is encrypted or exceeds 200 pages")
-        body = "\n\n".join(page.extract_text() or "" for page in reader.pages)
+        body = pdf_text(data)
     else:
         body = data.decode("utf-8-sig")
     body = body.replace("\x00", "").strip()
     if len(body) < 20:
         raise ValueError("No readable material. Scanned PDFs require OCR before import.")
-    if len(body) > 600_000:
+    if kind != "pdf" and len(body) > TEXT_LIMIT:
         raise ValueError("Extracted text exceeds the import limit")
     return body
 

@@ -192,6 +192,11 @@ def courses(actor: Actor):
                 WHERE c.archived_at IS NULL AND (c.owner=%s OR EXISTS (
                     SELECT 1 FROM course_professors p WHERE p.course_id=c.id AND p.professor_id=%s
                 )) ORDER BY c.id""", (actor["id"], actor["id"])).fetchall()
+        if actor["role"] == "administrator":
+            return conn.execute("""SELECT c.id,c.title,c.owner,c.synthetic,
+                ARRAY(SELECT p.professor_id FROM course_professors p WHERE p.course_id=c.id
+                      ORDER BY p.professor_id) AS professor_ids
+                FROM courses c WHERE c.archived_at IS NULL ORDER BY c.id""").fetchall()
         return conn.execute("SELECT id,title,owner,synthetic FROM courses WHERE archived_at IS NULL ORDER BY id").fetchall()
 
 
@@ -348,8 +353,8 @@ def map_sources(cid: int, oid: int, data: Mapping, actor: Actor):
     return {"ok": True}
 
 
-def save_source(conn, actor, cid, title, provenance, kind, raw, scope_only):
-    body = extract(raw, kind)
+def save_source(conn, actor, cid, title, provenance, kind, raw, scope_only, body=None):
+    body = extract(raw, kind) if body is None else body
     row = conn.execute("""INSERT INTO sources(course_id,title,provenance,kind,sha256,body,scope_only)
                           VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                        (cid, title, provenance, kind, hashlib.sha256(raw).hexdigest(), body, scope_only)).fetchone()
@@ -381,30 +386,38 @@ def source_file(cid: int, actor: Actor, file: UploadFile = File(...), scope_only
                 language: Literal["en", "it"] = Form("en")):
     with db() as conn:
         course_access(conn, actor, cid, write=True)
-        filename = Path(file.filename or "untitled").name
-        kind = {".pdf": "pdf", ".txt": "text", ".md": "markdown", ".html": "html", ".xml": "xml"}.get(
-            Path(filename).suffix.lower()
-        )
-        if kind is None:
-            raise HTTPException(422, "Upload PDF, text, Markdown, HTML or Moodle XML")
-        if file.size is not None and file.size > UPLOAD_LIMIT:
-            raise HTTPException(413, f"File exceeds the {UPLOAD_MIB} MiB upload limit")
-        raw = file.file.read(UPLOAD_LIMIT + 1)
-        if len(raw) > UPLOAD_LIMIT:
-            raise HTTPException(413, f"File exceeds the {UPLOAD_MIB} MiB upload limit")
-        try:
-            if kind != "xml":
-                return save_source(conn, actor, cid, filename, filename, kind, raw, scope_only)
+    filename = Path(file.filename or "untitled").name
+    kind = {".pdf": "pdf", ".txt": "text", ".md": "markdown", ".html": "html", ".xml": "xml"}.get(
+        Path(filename).suffix.lower()
+    )
+    if kind is None:
+        raise HTTPException(422, "Upload PDF, text, Markdown, HTML or Moodle XML")
+    if file.size is not None and file.size > UPLOAD_LIMIT:
+        raise HTTPException(413, f"File exceeds the {UPLOAD_MIB} MiB upload limit")
+    raw = file.file.read(UPLOAD_LIMIT + 1)
+    if len(raw) > UPLOAD_LIMIT:
+        raise HTTPException(413, f"File exceeds the {UPLOAD_MIB} MiB upload limit")
+    # Parse outside the course transaction so a long PDF does not hold the course row lock.
+    try:
+        if kind != "xml":
+            body = extract(raw, kind)
+        else:
             items, flagged = moodle.imported(raw, language)
-            for item in items:
-                insert_version(conn, actor["id"], cid, item, None)
-            metadata = {"imported": len(items), "flagged": flagged, "sha256": hashlib.sha256(raw).hexdigest()}
-            conn.execute("INSERT INTO imports(course_id,name,kind,details) VALUES (%s,%s,'moodle',%s)",
-                         (cid, filename, Jsonb(metadata)))
-            audit(conn, actor["id"], cid, "moodle.imported", filename=filename, count=len(items), flagged=len(flagged))
-            return metadata
-        except (ValueError, PdfReadError, DefusedXmlException, moodle.ET.ParseError) as exc:
-            raise HTTPException(422, "Could not read the file: " + str(exc)) from exc
+    except UnicodeDecodeError as exc:
+        raise HTTPException(422, "Could not read the file: text must be UTF-8 encoded") from exc
+    except (ValueError, PdfReadError, DefusedXmlException, moodle.ET.ParseError) as exc:
+        raise HTTPException(422, "Could not read the file: " + str(exc)) from exc
+    with db() as conn:
+        course_access(conn, actor, cid, write=True)
+        if kind != "xml":
+            return save_source(conn, actor, cid, filename, filename, kind, raw, scope_only, body)
+        for item in items:
+            insert_version(conn, actor["id"], cid, item, None)
+        metadata = {"imported": len(items), "flagged": flagged, "sha256": hashlib.sha256(raw).hexdigest()}
+        conn.execute("INSERT INTO imports(course_id,name,kind,details) VALUES (%s,%s,'moodle',%s)",
+                     (cid, filename, Jsonb(metadata)))
+        audit(conn, actor["id"], cid, "moodle.imported", filename=filename, count=len(items), flagged=len(flagged))
+        return metadata
 
 
 @app.get("/api/courses/{cid}/dashboard")
