@@ -1,0 +1,17 @@
+fastapi==0.115.13
+uvicorn==0.34.3
+psycopg[binary]==3.2.9
+pydantic==2.11.7
+python-multipart==0.0.20
+httpx==0.28.1
+PyJWT[crypto]==2.15.1
+beautifulsoup4==4.13.4
+defusedxml==0.7.1
+pypdf==5.9.0
+faster-whisper==1.1.1
+ctranslate2==4.6.0
+kokoro-onnx==0.4.9
+soundfile==0.13.1
+nvidia-cublas-cu12==12.8.4.1
+nvidia-cudnn-cu12==9.8.0.87
+requests==2.32.5

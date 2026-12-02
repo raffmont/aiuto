@@ -1,0 +1,108 @@
+name: aiuto
+x-app: &application
+  image: aiuto-app:local
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:rw,exec,nosuid,nodev,size=64m
+  security_opt: [no-new-privileges:true]
+  environment: &environment
+    AIUTO_DB_PASSWORD: ${AIUTO_DB_PASSWORD:?Run ./aiuto bootstrap first}
+    AIUTO_ORIGIN: ${AIUTO_ORIGIN:-http://localhost:8780}
+    AIUTO_PRACTICE_DAYS: ${AIUTO_PRACTICE_DAYS:-180}
+    AIUTO_AUDIT_DAYS: ${AIUTO_AUDIT_DAYS:-365}
+    AIUTO_TRANSCRIPT_DAYS: ${AIUTO_TRANSCRIPT_DAYS:-0}
+    AIUTO_STT_DEVICE: ${AIUTO_STT_DEVICE:-cuda}
+    AIUTO_ADMIN_PASSWORD: ${AIUTO_ADMIN_PASSWORD:-}
+    AIUTO_PROFESSOR_PASSWORD: ${AIUTO_PROFESSOR_PASSWORD:-}
+    AIUTO_STUDENT_PASSWORD: ${AIUTO_STUDENT_PASSWORD:-}
+    AIUTO_AUDITOR_PASSWORD: ${AIUTO_AUDITOR_PASSWORD:-}
+  networks: [private]
+services:
+  db:
+    image: postgres:17.5-bookworm@sha256:fbcea1bd13b6a882cd6caa6b58db3ae5c102efe50ec625b3e2a5cbc50db5bfe4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aiuto
+      POSTGRES_DB: aiuto
+      POSTGRES_PASSWORD: ${AIUTO_DB_PASSWORD:?Run ./aiuto bootstrap first}
+    volumes: [database:/var/lib/postgresql/data]
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "aiuto", "-d", "aiuto"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *application
+    command: ["python", "-m", "backend.db"]
+    depends_on:
+      db:
+        condition: service_healthy
+  maintenance:
+    <<: *application
+    restart: unless-stopped
+    command: ["python", "-m", "backend.maintenance"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp@sha256:748b8561f64c23e7314af553d51d072831822e4856c75abac3647e5988fdb366
+    restart: unless-stopped
+    gpus: all
+    command: ["--host", "0.0.0.0", "--port", "8080", "--model", "/models/Qwen3-8B-Q4_K_M.gguf", "--alias", "aiuto", "--ctx-size", "8192", "--parallel", "1", "--n-gpu-layers", "99", "--jinja"]
+    volumes: [./.models:/models:ro]
+    networks: [private]
+  web:
+    <<: *application
+    build: .
+    restart: unless-stopped
+    gpus: all
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=256m
+    environment:
+      <<: *environment
+      AIUTO_PASSWORD_LOGIN: ${AIUTO_PASSWORD_LOGIN:-true}
+      AIUTO_MICROSOFT_CLIENT_ID: ${AIUTO_MICROSOFT_CLIENT_ID:-}
+      AIUTO_MICROSOFT_CLIENT_SECRET: ${AIUTO_MICROSOFT_CLIENT_SECRET:-}
+      AIUTO_MICROSOFT_TENANT_ID: ${AIUTO_MICROSOFT_TENANT_ID:-}
+      AIUTO_GOOGLE_CLIENT_ID: ${AIUTO_GOOGLE_CLIENT_ID:-}
+      AIUTO_GOOGLE_CLIENT_SECRET: ${AIUTO_GOOGLE_CLIENT_SECRET:-}
+      AIUTO_GOOGLE_HOSTED_DOMAIN: ${AIUTO_GOOGLE_HOSTED_DOMAIN:-}
+      AIUTO_THEME: ${AIUTO_THEME:-parthenope}
+      AIUTO_BRAND_NAME: ${AIUTO_BRAND_NAME:-AIuto}
+      AIUTO_TAGLINE: ${AIUTO_TAGLINE-Practice for your next assessment.}
+      AIUTO_PRIVACY_CONTROLLER: ${AIUTO_PRIVACY_CONTROLLER:-}
+      AIUTO_PRIVACY_CONTACT: ${AIUTO_PRIVACY_CONTACT:-}
+      AIUTO_PRIVACY_NOTICE_URL: ${AIUTO_PRIVACY_NOTICE_URL:-}
+      AIUTO_ACCESSIBILITY_STATEMENT_URL: ${AIUTO_ACCESSIBILITY_STATEMENT_URL:-}
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./.models:/models:ro
+      - ./branding:/branding:ro
+    networks: [private, imports]
+    ports:
+      - "127.0.0.1:${AIUTO_PORT:-8780}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  worker:
+    <<: *application
+    restart: unless-stopped
+    command: ["python", "-m", "backend.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      llm:
+        condition: service_healthy
+networks:
+  private:
+    internal: true
+  imports: {}
+volumes:
+  database:

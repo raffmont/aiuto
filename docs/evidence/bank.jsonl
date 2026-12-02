@@ -1,0 +1,3 @@
+{"data": "synthetic", "check": "course and role isolation, CSRF denial"}
+{"data": "synthetic", "check": "source intake", "public_url_status": 200}
+{"data": "synthetic", "check": "curriculum reload, mapped coverage, Moodle XML workflow, publication lifecycle and student projection", "demo_written": 8, "moodle_imported": 4}

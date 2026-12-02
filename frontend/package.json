@@ -1,0 +1,24 @@
+{
+  "name": "aiuto-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "three": "0.178.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.8",
+    "@types/react-dom": "19.1.6",
+    "typescript": "5.8.3",
+    "vite": "6.3.5",
+    "@types/three": "0.178.1"
+  },
+  "overrides": {
+    "rollup": "4.40.2"
+  }
+}

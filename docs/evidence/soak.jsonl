@@ -1,0 +1,4 @@
+{"data": "synthetic", "check": "soak started", "exam": 5, "target_minutes": 20}
+{"data": "synthetic", "check": "soak turn", "position": 0, "elapsed_seconds": 313.48}
+{"data": "synthetic", "check": "soak turn", "position": 1, "elapsed_seconds": 905.82}
+{"data": "synthetic", "check": "soak finished", "elapsed_seconds": 1200.02, "turns": 4}

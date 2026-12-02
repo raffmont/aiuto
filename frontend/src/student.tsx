@@ -1,0 +1,331 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { api } from './api'
+import type { Course, Exam, Item } from './api'
+import { Avatar, speechEnvelope } from './avatar'
+
+type PlayState = 'idle' | 'speaking' | 'listening' | 'evaluating'
+type Written = Pick<Item, 'title' | 'prompt' | 'kind' | 'language'> & { options: { text: string }[] }
+const final = (state: string) => ['finished', 'stopped', 'error'].includes(state)
+
+export function Student({ course }: { course: Course }) {
+  const [exam, setExam] = useState<Exam | null>(null)
+  const [activity, setActivity] = useState<PlayState>('idle')
+  const [audioPaused, setAudioPaused] = useState(false)
+  const [avatar, setAvatar] = useState(true)
+  const [error, setError] = useState('')
+  const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice')
+  const [answer, setAnswer] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const questionHeading = useRef<HTMLHeadingElement>(null)
+  const focusQuestion = useRef(false)
+  const [days, setDays] = useState(0)
+  const [written, setWritten] = useState<Written[] | null>(null)
+  const [heading, setHeading] = useState('Oral practice')
+  const current = useRef<Exam | null>(null)
+  const microphone = useRef<MediaStream | null>(null)
+  const context = useRef<AudioContext | null>(null)
+  const audio = useRef<HTMLAudioElement>(null)
+  const pending = useRef(new AbortController())
+  const recording = useRef<MediaRecorder | null>(null)
+  const frame = useRef(0)
+  const localUrl = useRef('')
+  const envelope = useRef<number[]>([])
+  const starting = useRef(false)
+
+  function update(value: Exam | null) { current.current = value; setExam(value) }
+
+  useEffect(() => {
+    if (focusQuestion.current) {
+      focusQuestion.current = false
+      questionHeading.current?.focus()
+    }
+  }, [exam])
+
+  function cancel() {
+    pending.current.abort()
+    pending.current = new AbortController()
+    cancelAnimationFrame(frame.current)
+    if (recording.current?.state === 'recording') recording.current.stop()
+    recording.current = null
+    if (audio.current) { audio.current.pause(); audio.current.onended = null; audio.current.onplaying = null; audio.current.onpause = null; audio.current.removeAttribute('src'); audio.current.load() }
+    if (localUrl.current) { URL.revokeObjectURL(localUrl.current); localUrl.current = '' }
+    envelope.current = []
+    setAudioPaused(false)
+    setActivity('idle')
+    return pending.current.signal
+  }
+
+  function release() {
+    microphone.current?.getTracks().forEach(track => track.stop())
+    microphone.current = null
+    if (context.current) void context.current.close()
+    context.current = null
+  }
+
+  useEffect(() => {
+    let alive = true
+    void api<Exam | null>('/exams/active').then(value => {
+      if (alive && value?.course_id === course.id) update(value)
+    }).catch(e => { if (alive) setError(e.message) })
+    void api<{ transcript_days: number }>('/exams/policy').then(value => { if (alive) setDays(value.transcript_days) }).catch(e => { if (alive) setError(e.message) })
+    return () => { alive = false; cancel(); release() }
+  }, [course.id])
+
+  function showError(reason: unknown, signal: AbortSignal) {
+    if (!signal.aborted) { setActivity('idle'); setError((reason as Error).message) }
+  }
+
+  async function enableMic(signal: AbortSignal) {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Use a current browser on HTTPS or localhost to access your microphone.')
+    if (!microphone.current) {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      })
+      if (signal.aborted) {
+        stream.getTracks().forEach(track => track.stop())
+        throw new DOMException('Canceled', 'AbortError')
+      }
+      microphone.current = stream
+    }
+    if (!context.current) context.current = new AudioContext()
+    await context.current.resume()
+  }
+
+  async function play(value: Exam, signal: AbortSignal, done?: () => void) {
+    setActivity('speaking')
+    const response = await fetch('/api/exams/' + value.id + '/speech/' + value.revision, { signal })
+    if (!response.ok) throw new Error('Local speech is temporarily unavailable.')
+    const wav = await response.blob()
+    const levels = await speechEnvelope(wav)
+    if (signal.aborted || !audio.current) return
+    if (localUrl.current) URL.revokeObjectURL(localUrl.current)
+    envelope.current = levels
+    localUrl.current = URL.createObjectURL(wav)
+    const player = audio.current
+    player.src = localUrl.current
+    player.onpause = () => setAudioPaused(true)
+    player.onplaying = () => setAudioPaused(false)
+    player.onended = () => {
+      if (signal.aborted) return
+      setActivity('idle')
+      done?.()
+    }
+    await player.play()
+  }
+
+  async function listen(value: Exam, signal: AbortSignal) {
+    if (!microphone.current || !context.current || signal.aborted) return
+    const listening = await api<Exam>('/exams/' + value.id + '/control', 'POST',
+      { action: 'listen', revision: value.revision }, signal)
+    if (signal.aborted) return
+    update(listening)
+    const stream = microphone.current
+    const recorder = new MediaRecorder(stream)
+    const audioContext = context.current
+    const input = audioContext.createMediaStreamSource(stream)
+    const meter = audioContext.createAnalyser()
+    meter.fftSize = 1024
+    input.connect(meter)
+    const windowSamples = new Float32Array(meter.fftSize)
+    const chunks: Blob[] = []
+    recording.current = recorder
+    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
+    recorder.onstop = () => {
+      cancelAnimationFrame(frame.current)
+      input.disconnect()
+      if (recording.current === recorder) recording.current = null
+      if (signal.aborted) return
+      const data = new Blob(chunks, { type: recorder.mimeType })
+      setActivity('evaluating')
+      void api<Exam>('/exams/' + listening.id + '/answer?revision=' + listening.revision, 'POST', data, signal).then(async next => {
+        if (signal.aborted) return
+        update(next)
+        if (next.state === 'listening') { setActivity('idle'); setError(next.notice || 'Try again.'); return }
+        await renderTurn(next, signal)
+      }).catch(e => showError(e, signal))
+    }
+    recorder.start(250)
+    setActivity('listening')
+    const start = performance.now()
+    let lastVoice = start
+    let hasVoice = false
+    function sample(now: number) {
+      if (recorder.state !== 'recording' || signal.aborted) return
+      meter.getFloatTimeDomainData(windowSamples)
+      const energy = Math.sqrt(windowSamples.reduce((sum, item) => sum + item * item, 0) / windowSamples.length)
+      if (energy > 0.023) { hasVoice = true; lastVoice = now }
+      if ((hasVoice && now - lastVoice > 1450) || (!hasVoice && now - start > 9500) || now - start > 39500) {
+        recorder.stop()
+      } else {
+        frame.current = requestAnimationFrame(sample)
+      }
+    }
+    frame.current = requestAnimationFrame(sample)
+  }
+
+  async function renderTurn(value: Exam, signal: AbortSignal) {
+    if (value.input_mode === 'text') { setActivity('idle'); return }
+    if (value.state === 'stopped' || value.state === 'error') { release(); setActivity('idle'); return }
+    if (value.state === 'finished') {
+      release()
+      if (value.feedback.length && value.mode === 'simulation') await play(value, signal)
+      else setActivity('idle')
+      return
+    }
+    if (value.state === 'next') { await play(value, signal); return }
+    await play(value, signal, () => void listen(value, signal).catch(e => showError(e, signal)))
+  }
+
+  async function start(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (starting.current) return
+    starting.current = true
+    setBusy(true)
+    const fields = new FormData(event.currentTarget)
+    const signal = cancel()
+    setError('')
+    try {
+      if (inputMode === 'voice') await enableMic(signal)
+      const value = await api<Exam>('/courses/' + course.id + '/exams', 'POST', {
+        mode: fields.get('mode'), language: fields.get('language'), length: Number(fields.get('length')),
+        consent: fields.has('consent'), input_mode: inputMode,
+      }, signal)
+      focusQuestion.current = true
+      update(value)
+      await renderTurn(value, signal)
+    } catch (reason) { if (!current.current) release(); showError(reason, signal) }
+    finally { starting.current = false; setBusy(false) }
+  }
+
+  async function control(action: string) {
+    const value = current.current
+    if (!value) return
+    const signal = cancel()
+    setBusy(false); setError('')
+    try {
+      if (value.input_mode === 'voice' && action !== 'stop') await enableMic(signal)
+      // The server can advance while a browser request is canceled, so recover its current revision first.
+      const server = await api<Exam>('/exams/' + value.id, 'GET', undefined, signal)
+      update(server)
+      if (final(server.state)) { await renderTurn(server, signal); return }
+      if (action === 'resume' && server.state === 'next') { await renderTurn(server, signal); return }
+      if (action === 'interrupt' && server.state === 'next') { await renderTurn(server, signal); return }
+      if (action === 'interrupt' && ['ready', 'asking', 'listening', 'follow-up'].includes(server.state)) {
+        await listen(server, signal); return
+      }
+      const command = ['resume', 'interrupt'].includes(action) ? 'repeat' : action
+      const next = await api<Exam>('/exams/' + server.id + '/control', 'POST', { action: command, revision: server.revision }, signal)
+      if (value.input_mode === 'text') focusQuestion.current = true
+      update(next)
+      await renderTurn(next, signal)
+    } catch (reason) { showError(reason, signal) }
+  }
+
+  async function submitText(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = current.current
+    if (!value || busy || !answer.trim()) return
+    const signal = cancel()
+    setBusy(true); setError(''); setActivity('evaluating')
+    try {
+      const next = await api<Exam>('/exams/' + value.id + '/text-answer', 'POST',
+        { revision: value.revision, text: answer }, signal)
+      setAnswer('')
+      focusQuestion.current = true
+      update(next)
+    } catch (reason) {
+      if (!signal.aborted) {
+        const latest = await api<Exam>('/exams/' + value.id, 'GET', undefined, signal).catch(() => null)
+        if (latest) update(latest)
+      }
+      showError(reason, signal)
+    } finally { if (!signal.aborted) { setBusy(false); setActivity('idle') } }
+  }
+
+  const it = exam?.language === 'it'
+  function toggleAudio() {
+    const player = audio.current
+    if (!player?.src) return
+    if (player.paused) void player.play().catch(reason => showError(reason, pending.current.signal))
+    else player.pause()
+  }
+
+  const stateLabel = activity === 'listening' ? (it ? 'In ascolto' : 'Listening')
+    : activity === 'speaking' ? audioPaused ? (it ? 'Audio in pausa' : 'Audio paused') : (it ? 'Sto parlando' : 'Speaking')
+    : activity === 'evaluating' || exam?.state === 'evaluating' ? (it ? 'Valutazione in corso' : 'Evaluating') : (it ? 'Pronto' : 'Ready')
+
+  return <>
+    <nav className="tabs" aria-label="Course practice">
+      <button aria-current={heading === 'Oral practice' ? 'page' : undefined} onClick={() => setHeading('Oral practice')}>Oral practice</button>
+      <button aria-current={heading === 'Written preview' ? 'page' : undefined} onClick={() => {
+        cancel(); release(); setBusy(false); setError(''); setNotice('')
+        setHeading('Written preview')
+        void api<Written[]>('/courses/' + course.id + '/written').then(setWritten).catch(e => setError(e.message))
+      }}>Written preview</button>
+    </nav>
+    <audio ref={audio} preload="none" />
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {heading === 'Written preview' ? <section className="panel"><h2>Published written questions</h2>
+      {!written?.length && <p>{written ? 'No written questions are published.' : 'Loading questions…'}</p>}
+      <ol className="preview">{written?.map((q, idx) => <li key={idx} lang={q.language}><h3>{q.title}</h3>
+        <p>{q.prompt}</p>{q.options.length > 0 && <ul>{q.options.map(o => <li key={o.text}>{o.text}</li>)}</ul>}</li>)}</ol>
+    </section> : <>
+      {!exam && <section className="panel">
+        <h2>Start a practice session</h2>
+        <p>Training gives feedback during practice. Simulation gives feedback when you finish.</p>
+        <form onSubmit={start}>
+          <div className="grid"><label>Mode<select name="mode"><option value="training">Training</option><option value="simulation">Simulation</option></select></label>
+            <label>Language<select name="language"><option value="en">English</option><option value="it">Italiano</option></select></label>
+            <label>Questions<input name="length" type="number" defaultValue="3" min="1" max="12" required /></label></div>
+          <label>Answer method<select value={inputMode} onChange={e => setInputMode(e.target.value as 'voice' | 'text')}>
+            <option value="voice">Speak with microphone</option><option value="text">Type without microphone</option>
+          </select></label>
+          {inputMode === 'voice' && <label className="check"><input type="checkbox" checked={!avatar} onChange={e => setAvatar(!e.target.checked)} /> Voice only</label>}
+          {days > 0 && <label className="check"><input type="checkbox" name="consent" /> Keep a copy of my answers for up to {days} days. I can withdraw this permission from Privacy and your data.</label>}
+          <button disabled={busy}>{inputMode === 'voice' ? 'Enable microphone and start' : 'Start typed practice'}</button>
+        </form>
+      </section>}
+      {exam && <section className="panel examiner" lang={exam.language}>
+        {exam.input_mode === 'voice' && avatar && !final(exam.state) && <Avatar activity={activity} voiceLevel={() => envelope.current[Math.floor((audio.current?.currentTime || 0) * 50)] || 0} />}
+        <p className="state" role="status">{final(exam.state) ? (exam.state === 'finished' ? (it ? 'Sessione conclusa' : 'Session finished') : (it ? 'Sessione interrotta' : 'Session stopped')) : stateLabel}</p>
+        <h2 ref={questionHeading} tabIndex={-1}>{exam.question || (it ? 'Riepilogo' : 'Session summary')}</h2>
+        {activity === 'speaking' && <button className="secondary" onClick={toggleAudio}>
+          {audioPaused ? (it ? 'Riprendi audio' : 'Resume audio') : (it ? 'Metti in pausa audio' : 'Pause audio')}
+        </button>}
+        {exam.input_mode === 'text' && ['ready', 'asking', 'follow-up'].includes(exam.state) &&
+          <form className="typed-answer" onSubmit={submitText}>
+            <label>{it ? 'La tua risposta' : 'Your answer'}
+              <textarea required maxLength={4000} value={answer} onChange={event => setAnswer(event.target.value)} />
+            </label>
+            <button disabled={busy || !answer.trim()}>{it ? 'Invia risposta' : 'Submit answer'}</button>
+          </form>}
+        {exam.input_mode === 'text' && exam.state === 'evaluating' && !busy &&
+          <button onClick={() => void api<Exam>('/exams/' + exam.id).then(update).catch(e => setError(e.message))}>
+            {it ? 'Aggiorna stato' : 'Refresh status'}
+          </button>}
+        {!final(exam.state) ? <div className="toolbar">
+          {exam.input_mode === 'voice' && exam.state !== 'next' && <>
+            <button onClick={() => void control('resume')}>{it ? 'Ripeti / riprendi' : 'Repeat / resume'}</button>
+            <button className="secondary" onClick={() => void control('interrupt')}>{it ? 'Parla ora' : 'Speak now'}</button>
+          </>}
+          {exam.state === 'next' && <button onClick={() => void control('next')}>{it ? 'Continua' : 'Continue'}</button>}
+          {activity === 'listening' && <button className="secondary" onClick={() => { if (recording.current?.state === 'recording') recording.current.stop() }}>
+            {it ? 'Invia risposta' : 'Submit answer'}
+          </button>}
+          <button className="secondary" onClick={() => void control('stop')}>{it ? 'Interrompi sessione' : 'Stop session'}</button>
+        </div> : <button onClick={() => { cancel(); release(); setAnswer(''); setBusy(false); setNotice(''); update(null) }}>{it ? 'Nuova sessione' : 'New session'}</button>}
+        {exam.input_mode === 'voice' && <label className="check"><input type="checkbox" checked={!avatar} onChange={e => setAvatar(!e.target.checked)} />{it ? 'Solo voce' : 'Voice only'}</label>}
+        {exam.feedback.length > 0 && <div className="feedback"><h3>{it ? 'Feedback formativo' : 'Formative feedback'}</h3>
+          {exam.feedback.map(f => <article key={f.position + ':' + f.attempt}>
+            <strong>{it ? 'Domanda' : 'Question'} {f.position + 1} · {f.scores.total}/100</strong><p>{f.feedback}</p>
+            <ul>{Object.entries(f.scores.criteria).map(([name, value]) => <li key={name}>{name}: {value}</li>)}</ul>
+          </article>)}</div>}
+        {(days > 0 || exam.consent) && <button className="secondary" onClick={() => void api('/exams/' + exam.id + '/transcripts', 'DELETE')
+          .then(() => setNotice(it ? 'Trascrizioni eliminate.' : 'Transcripts deleted.')).catch(e => setError(e.message))}>{it ? 'Elimina trascrizioni' : 'Delete transcripts'}</button>}
+      </section>}
+    </>}
+  </>
+}

@@ -1,0 +1,10 @@
+worker-1  | 2026-12-02 10:44:14,249 INFO job 4 generation step 1 started
+worker-1  | 2026-12-02 10:44:17,478 INFO job 4 queued with 1 items
+worker-1  | 2026-12-02 10:44:17,491 INFO job 4 generation step 2 started
+worker-1  | 2026-12-02 10:44:21,236 INFO job 4 queued with 2 items
+worker-1  | 2026-12-02 10:44:21,249 INFO job 4 generation step 3 started
+worker-1  | 2026-12-02 10:44:25,694 INFO job 4 queued with 3 items
+worker-1  | 2026-12-02 10:44:25,706 INFO job 4 generation step 4 started
+worker-1  | 2026-12-02 10:44:28,697 INFO job 4 queued with 4 items
+worker-1  | 2026-12-02 10:44:28,711 INFO job 4 generation step 5 started
+worker-1  | 2026-12-02 10:44:33,735 INFO job 4 done with 5 items

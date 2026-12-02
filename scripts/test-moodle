@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p .runtime
+run=$(mktemp -d "$PWD/.runtime/moodle-check.XXXXXXXX")
+network="aiuto-moodle-$(basename "$run")"
+database="$network-db"
+pg_image='postgres:17.5-bookworm@sha256:fbcea1bd13b6a882cd6caa6b58db3ae5c102efe50ec625b3e2a5cbc50db5bfe4'
+php_image='moodlehq/moodle-php-apache:8.3@sha256:514011c7f2cf58feb8f6bb8cbaabaaac74c52548b87e37202eadd167e5febc8f'
+db_password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(27))')
+cleanup() {
+  docker stop "$database" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+mkdir "$run/source"
+if [ -f .runtime/moodle/source.tar.gz ]; then
+  tar -xzf .runtime/moodle/source.tar.gz --strip-components=1 -C "$run/source"
+else
+  curl -fsSL --retry 3 https://codeload.github.com/moodle/moodle/tar.gz/refs/tags/v4.5.4 |
+    tar -xz --strip-components=1 -C "$run/source"
+fi
+docker compose exec -T web python -c '
+import sys
+from backend.smoke import client, check
+with client("professor", "PROFESSOR") as professor:
+    course = next(c for c in check(professor.get("/courses")) if c["title"] == "Computer Architecture")
+    sys.stdout.buffer.write(check(professor.get("/courses/" + str(course["id"]) + "/moodle.xml")))
+' > "$run/aiuto.xml"
+cp tests/moodle_native.php "$run/import.php"
+docker network create --internal "$network" >/dev/null
+docker run --rm -d --name "$database" --network "$network" --network-alias database \
+  --tmpfs /var/lib/postgresql/data:size=512m -e POSTGRES_DB=moodle -e POSTGRES_USER=moodle \
+  -e "POSTGRES_PASSWORD=$db_password" "$pg_image" >/dev/null
+for attempt in $(seq 1 30); do
+  if docker exec "$database" pg_isready -h 127.0.0.1 -U moodle -d moodle; then break; fi
+  sleep 1
+done
+docker run --rm --network "$network" --tmpfs /moodledata:rw,mode=0777,size=256m \
+  -v "$run/source:/var/www/html" -v "$run:/acceptance:ro" -e "MOODLE_DB_PASSWORD=$db_password" \
+  --entrypoint /bin/sh "$php_image" -ec '
+  php -d max_input_vars=5000 /var/www/html/admin/cli/install.php --non-interactive --agree-license \
+    --wwwroot=http://localhost --dataroot=/moodledata --dbtype=pgsql --dbhost=database \
+    --dbname=moodle --dbuser=moodle --dbpass="$MOODLE_DB_PASSWORD" --fullname="Synthetic AIuto acceptance" \
+    --shortname="AIuto" --adminpass="Synthetic-Only-Admin-2026!" --adminemail=admin@example.invalid
+  php /acceptance/import.php
+'

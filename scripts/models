@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Download exact, checksum-verified runtime assets without a container."""
+import hashlib
+import pathlib
+import subprocess
+
+root = pathlib.Path(".models")
+qwen = "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/"
+whisper = "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/"
+kokoro = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+assets = [
+    (qwen, "Qwen3-8B-Q4_K_M.gguf", "", "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"),
+    (whisper, "model.bin", "whisper", "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da"),
+    (whisper, "config.json", "whisper", "0351d1d6870005e865747b781b5d7c23ea0459cd"),
+    (whisper, "preprocessor_config.json", "whisper", "931c77a740890c46365c7ae0c9d350ba3cca908f"),
+    (whisper, "tokenizer.json", "whisper", "17456db595adc78a973f97d69d8cb50bc87c0b1c"),
+    (whisper, "vocabulary.json", "whisper", "0adcd01e7c237205d593b707e66dd5d7bc785d2d"),
+    (kokoro, "kokoro-v1.0.onnx", "kokoro", "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"),
+    (kokoro, "voices-v1.0.bin", "kokoro", "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
+]
+
+
+def checksum(path, expected):
+    algorithm = hashlib.sha256()
+    if len(expected) == 40:
+        algorithm = hashlib.sha1(f"blob {path.stat().st_size}\0".encode())
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            algorithm.update(chunk)
+    return algorithm.hexdigest() == expected
+
+
+for base, name, folder, expected in assets:
+    path = root / folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and checksum(path, expected):
+        continue
+    part = path.with_suffix(path.suffix + ".part")
+    subprocess.run(["curl", "--fail", "--location", "--retry", "4", "--continue-at", "-",
+                    "--silent", "--show-error", "--output", str(part), base + name], check=True)
+    if not checksum(part, expected):
+        part.unlink()
+        raise SystemExit(f"Checksum mismatch: {path}")
+    part.replace(path)
+    print(path, flush=True)

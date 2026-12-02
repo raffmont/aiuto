@@ -1,0 +1,8 @@
+# Synthetic acceptance evidence
+
+- The bank log records the protected course workflows and an authorized public URL import. The local generation log records one canceled job and five local model drafts, including review flags.
+- The voice log records English training and Italian simulation using synthetic waveform input. No transcript text is included.
+- The baseline and tuned benchmark files each contain 30 server timing records per language and a summary. They repeat one synthetic answer per language and are suitable for timing only. GPU telemetry for the tuned run is sampled at one-second intervals.
+- The Moodle result comes from Moodle 4.5.4's native importer in an isolated database and network. The browser results use Chromium's synthetic microphone.
+- The soak files contain the session milestones and 1,260 one-second host GPU samples. The host telemetry includes overlapping benchmark activity.
+- The verification file records the separate grounding and ambiguity decisions for deliberately defective synthetic questions. The recovery result records the restored active publication count.

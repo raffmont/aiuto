@@ -1,0 +1,54 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+
+case "${1:-}" in
+  doctor)
+    docker compose version
+    docker info --format 'Docker {{.ServerVersion}}'
+    nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+    df -h .
+    ;;
+  bootstrap)
+    umask 077
+    if [ ! -e .env ]; then
+      python3 - <<'PY'
+from pathlib import Path
+from secrets import token_urlsafe
+with Path(".env").open("x") as stream:
+    for line in Path(".env.example").read_text().splitlines():
+        if line.endswith("_PASSWORD="):
+            line += token_urlsafe(27)
+        print(line, file=stream)
+PY
+    fi
+    docker compose config --quiet
+    docker compose build
+    ;;
+  models) exec ./scripts/models ;;
+  migrate) docker compose run --rm migrate ;;
+  identity) shift; docker compose exec -T web python -m backend.identity_admin "$@" ;;
+  seed) docker compose run --rm migrate python -m backend.seed ;;
+  bench|benchmark) shift; docker compose exec -T web python -m backend.benchmark "$@" ;;
+  calibrate) shift; exec python3 -m backend.calibration "$@" ;;
+  start)
+    for asset in Qwen3-8B-Q4_K_M.gguf whisper/model.bin kokoro/kokoro-v1.0.onnx kokoro/voices-v1.0.bin; do
+      if [ ! -r ".models/$asset" ]; then
+        printf 'Missing %s. Run ./aiuto models first.\n' "$asset" >&2
+        exit 1
+      fi
+    done
+    docker compose up -d --wait
+    ;;
+  stop) docker compose stop ;;
+  status) docker compose ps -a ;;
+  test) docker compose exec -T web python -m unittest discover -s tests -v ;;
+  demo)
+    printf '%s\n' 'Open the loopback URL after starting the stack. See docs/DEMO.md.'
+    grep '^AIUTO_ORIGIN=' .env
+    ;;
+  *)
+    printf '%s\n' 'Usage: ./aiuto doctor|bootstrap|models|migrate|identity|seed|start|stop|status|test|benchmark|calibrate|demo' >&2
+    exit 2
+    ;;
+esac

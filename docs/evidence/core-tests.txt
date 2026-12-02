@@ -1,0 +1,11 @@
+test_clarification_does_not_require_graded_feedback (test_core.AssessmentTests.test_clarification_does_not_require_graded_feedback) ... ok
+test_import_safety (test_core.AssessmentTests.test_import_safety) ... ok
+test_missing_coaching_uses_the_validated_rubric_score (test_core.AssessmentTests.test_missing_coaching_uses_the_validated_rubric_score) ... ok
+test_moodle_semantics_and_flagged_type (test_core.AssessmentTests.test_moodle_semantics_and_flagged_type) ... ok
+test_rubric_and_question_types (test_core.AssessmentTests.test_rubric_and_question_types) ... ok
+test_scoring_and_student_projection (test_core.AssessmentTests.test_scoring_and_student_projection) ... ok
+test_published_version_is_immutable (test_database.DatabaseTests.test_published_version_is_immutable) ... ok
+test_queue_prefers_live_evaluation_and_skips_canceled_jobs (test_database.DatabaseTests.test_queue_prefers_live_evaluation_and_skips_canceled_jobs) ... ok
+test_retirement_preserves_existing_exam_selection (test_database.DatabaseTests.test_retirement_preserves_existing_exam_selection) ... ok
+Ran 9 tests in 0.029s
+OK

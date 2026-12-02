@@ -1,0 +1,2 @@
+{"data": "synthetic", "check": "local oral state sequence", "mode": "training", "language": "en", "states": ["ready", "asking", "listening", "follow-up", "next", "finished"], "turns": 2, "transcripts_retained_before_deletion": 0}
+{"data": "synthetic", "check": "local oral state sequence", "mode": "simulation", "language": "it", "states": ["ready", "asking", "listening", "follow-up", "finished"], "turns": 2, "transcripts_retained_before_deletion": 0}

@@ -1,0 +1,10 @@
+Docker Compose version v5.1.4
+Docker 29.5.2
+name, memory.total [MiB], driver_version
+NVIDIA GeForce RTX 4080 SUPER, 16376 MiB, 595.58.03
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/nvme1n1p2  915G  363G  506G  42% /
+Compose network internal: true
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 0      4096       127.0.0.1:8780      0.0.0.0:*
+600 .env

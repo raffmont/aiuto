@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<quiz>
+  <question type="category"><category><text>$course$/top/Synthetic architecture</text></category></question>
+  <question type="multichoice"><name><text>Synthetic fixed register</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Which register always returns zero?</p>]]></text></questiontext>
+    <generalfeedback format="html"><text><![CDATA[<p>The architecture reserves one register.</p>]]></text></generalfeedback>
+    <single>true</single>
+    <answer fraction="100"><text>x0</text><feedback><text>Correct.</text></feedback></answer>
+    <answer fraction="0"><text>x1</text><feedback><text>Try again.</text></feedback></answer>
+  </question>
+  <question type="multichoice"><name><text>Synthetic memory operations</text></name>
+    <questiontext><text>Choose both explicit memory operations.</text></questiontext>
+    <single>false</single>
+    <answer fraction="50"><text>Load</text></answer><answer fraction="50"><text>Store</text></answer>
+    <answer fraction="-50"><text>Add</text></answer>
+  </question>
+  <question type="truefalse"><name><text>Synthetic spatial locality</text></name>
+    <questiontext><text>Spatial locality concerns nearby addresses.</text></questiontext>
+    <answer fraction="100"><text>true</text></answer><answer fraction="0"><text>false</text></answer>
+  </question>
+  <question type="essay"><name><text>Synthetic cache miss</text></name>
+    <questiontext><text>Explain a cache miss.</text></questiontext>
+    <graderinfo><text>Look for lookup at a lower level and increased latency.</text></graderinfo>
+  </question>
+  <question type="matching"><name><text>Synthetic unsupported matching</text></name>
+    <questiontext><text>Match the terms.</text></questiontext>
+  </question>
+</quiz>
