@@ -121,7 +121,7 @@ docker compose logs --tail=100 web worker llm db
 ./aiuto stop
 ~~~
 
-Stop preserves state. To deploy an update, copy the new source over the checkout while keeping `.env`, `.models`, `branding/` and the Compose volume, take a database backup as below, then rebuild and restart. Start runs the migration service before the application services, and the web health check gates readiness.
+Stop preserves state. Deploy from a git clone of this repository that tracks `main`. `.env`, `.models`, `.runtime`, `.docker-data` and the logo files in `branding/` are ignored, so `git pull` leaves them untouched, and the database lives in the Compose volume. To deploy an update, take a database backup as below, tag the running image for rollback with `docker tag aiuto-app:local aiuto-app:rollback-$(date +%Y%m%d-%H%M)`, run `git pull --ff-only`, then rebuild and restart. Start runs the migration service before the application services, and the web health check gates readiness.
 
 ~~~sh
 ./aiuto bootstrap
