@@ -2,29 +2,35 @@
 
 AIuto (Artificial Intelligence stUdent TutOring) is a self-hosted formative assessment prototype for English and Italian. Professors curate teaching sources and review generated questions. Enrolled students can preview written assessments or practice a spoken exam.
 
+![Professor question bank with an open version, its rubric, cited evidence and verification flags](docs/images/06-professor-question-bank.png)
+
+| Student practice | Written preview | Administration |
+| --- | --- | --- |
+| ![Typed practice session](docs/images/10-student-typed-practice.png) | ![Student written preview](docs/images/09-student-written-preview.png) | ![Account and course administration](docs/images/02-administration.png) |
+
+The screenshots use the synthetic seed course. The [user interface tour](docs/user_interface.md) has the full set.
+
 ## Documentation
 
 - [Getting started](docs/getting_started.md), [installation](docs/installation.md), and [configuration](docs/configuration.md)
-- [Architecture](docs/architecture.md), [development](docs/development.md), [artificial intelligence](docs/artificial_intelligence.md), and [APIs](docs/apis.md)
+- [User interface tour](docs/user_interface.md) with screenshots of every role
+- [Architecture](docs/architecture.md), [diagrams and schemas](docs/diagrams.md), [development](docs/development.md), [artificial intelligence](docs/artificial_intelligence.md), and [APIs](docs/apis.md)
 - [Moodle configuration](docs/moodle_configuration.md) and [Moodle import, export, and synchronization](docs/moodle_import_export_synchronization.md)
+- [Test report](docs/TEST_REPORT.md) and [known limitations](docs/KNOWN_LIMITATIONS.md)
 
-## At a glance
-
-| Professor question bank | Student typed practice |
-| --- | --- |
-| ![Professor reviewing a published single-choice question with rubric, evidence and review flags](docs/images/06-professor-question-bank.png) | ![Student answering a synthetic oral question by typing](docs/images/10-student-typed-practice.png) |
-
-All screenshots show the synthetic seed course. More views are in [Getting started](docs/getting_started.md), and the [architecture](docs/architecture.md) document has the deployment, data-model and state-machine figures.
+## How it fits together
 
 ```mermaid
 flowchart LR
-  browser["Browser"] -- "loopback port, SSH tunnel or HTTPS proxy" --> web["web: FastAPI + React UI,<br/>Faster-Whisper, Kokoro"]
-  web --> db[("PostgreSQL")]
-  worker["worker: generation queue"] --> db
-  maintenance["maintenance: retention"] --> db
-  web -- "evaluate answers" --> llm["llm: llama.cpp + Qwen3-8B on GPU"]
-  worker -- "generate and verify drafts" --> llm
+    browser["Browser"] -->|"same origin, loopback port"| web["web: FastAPI + React UI<br/>Faster-Whisper, Kokoro"]
+    web --> db[("PostgreSQL")]
+    web --> llm["llama.cpp<br/>Qwen3-8B"]
+    worker["worker: question generation"] --> db
+    worker --> llm
+    maintenance["maintenance: retention"] --> db
 ```
+
+All inference runs locally on the GPU host. Only `web` publishes a port, and it binds to loopback. See [diagrams and schemas](docs/diagrams.md) for the network topology, data model, question lifecycle and practice-session state machine.
 
 ## Start with Docker Compose
 
@@ -95,7 +101,7 @@ Course enrollment and role assignment stay in AIuto. After verifying an institut
 
 The default Parthenope-inspired theme uses a navy masthead, serif display typography, and AIuto’s own mark. Set `AIUTO_THEME` to `parthenope`, `classic`, or `high-contrast`. Set `AIUTO_BRAND_NAME` and `AIUTO_TAGLINE` in the deployment’s `.env`. An empty tagline hides that line. To use an approved institutional logo, place a PNG, WebP or JPEG of up to 1 MiB at `branding/logo.png`, `branding/logo.webp` or `branding/logo.jpg`. The app serves the image locally. Apply environment changes with `docker compose up -d web`. [Parthenope visual identity](https://www.uniparthenope.it/Portale-Ateneo/Identita_visiva)
 
-Typed practice uses the same published prompts and local feedback as oral practice and works with a keyboard without microphone permission. The interface includes visible focus, a skip link, reduced-motion support and text equivalents for spoken prompts and feedback. WCAG 2.2 AA is the verification target. Before publishing an accessibility statement, review complete user journeys with a screen reader, keyboard, 400% zoom and Windows forced colors, and review the accessibility of imported teaching material. Set `AIUTO_ACCESSIBILITY_STATEMENT_URL` to link the institution’s published statement. [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
+Typed practice uses the same published prompts and local feedback as oral practice and works with a keyboard without microphone permission. If local speech synthesis is unavailable, the question audio request returns HTTP 503 and the written question remains on screen, so students can continue with typed answers. The interface includes visible focus, a skip link, reduced-motion support and text equivalents for spoken prompts and feedback. WCAG 2.2 AA is the verification target. Before publishing an accessibility statement, review complete user journeys with a screen reader, keyboard, 400% zoom and Windows forced colors, and review the accessibility of imported teaching material. Set `AIUTO_ACCESSIBILITY_STATEMENT_URL` to link the institution’s published statement. [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
 
 ## Privacy and retention
 
@@ -115,7 +121,16 @@ docker compose logs --tail=100 web worker llm db
 ./aiuto stop
 ~~~
 
-Stop preserves state. To rebuild after updates, run bootstrap and start again. Back up the database into a private directory on authorized storage.
+Stop preserves state. To deploy an update, copy the new source over the checkout while keeping `.env`, `.models`, `branding/` and the Compose volume, take a database backup as below, then rebuild and restart. Start runs the migration service before the application services, and the web health check gates readiness.
+
+~~~sh
+./aiuto bootstrap
+./aiuto start
+./aiuto status
+./aiuto test
+~~~
+
+Bootstrap leaves an existing `.env` untouched. To roll back, tag the previous `aiuto-app:local` image before rebuilding and restore the pre-update dump if a migration has run. Back up the database into a private directory on authorized storage.
 
 ~~~sh
 umask 077

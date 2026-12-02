@@ -9,7 +9,8 @@ AIuto’s implementation is organised around a FastAPI application, a React and 
 | `migrations/` | Ordered PostgreSQL schema revisions |
 | `prompts/` | Generation, verification and evaluation instructions |
 | `fixtures/`, `tests/` | Labelled synthetic inputs and verification cases |
-| `scripts/` | Explicit asset provisioning and Moodle native-import verification |
+| `scripts/` | Explicit asset provisioning, Moodle native-import verification, and documentation screenshots |
+| `docs/diagrams.md`, `docs/images/` | Mermaid diagrams and UI screenshots that must track the implementation |
 
 ## Build and validate
 
@@ -32,5 +33,27 @@ docker compose -p aiuto-check down -v
 ```
 
 Model-dependent routes then return 503, which exercises the failure paths. Screenshots in `docs/images/` are captured from the synthetic seed in such a stack at 1280 px width with `AIUTO_BROWSER_URL=http://localhost:PORT python3 scripts/screenshots.py docs/images < /private/path/check.env` (Playwright; set `AIUTO_BROWSER_EXECUTABLE` to use an installed Chrome). Recapture them when a visible workflow changes, and keep the Mermaid figures in [architecture](architecture.md) aligned with the migrations, the session state machine in `backend/exams.py` and the job states in `backend/worker.py`.
+
+### Isolated CPU verification stack
+
+On a workstation without an NVIDIA GPU, verify the API, database and UI with a separate Compose project. Use a private env file with its own port and origin, such as `AIUTO_PORT=18790` and `AIUTO_ORIGIN=http://localhost:18790`, plus `AIUTO_STT_DEVICE=cpu`. Add an override that gives the app services a separate image tag and removes the web GPU request and model bind mount:
+
+```yaml
+services:
+  web: { image: aiuto-app:review, gpus: !reset [], volumes: !reset [] }
+  migrate: { image: aiuto-app:review }
+  maintenance: { image: aiuto-app:review }
+  worker: { image: aiuto-app:review }
+```
+
+```sh
+C="docker compose -p aiuto-review --env-file /private/review.env -f compose.yaml -f /private/override.yaml"
+$C build web
+$C up -d --wait db migrate web maintenance
+$C run --rm migrate python -m backend.seed
+$C exec -T web python -m unittest discover -s tests -v
+```
+
+Check `docker compose ... config` before starting it, and remove the project with `$C down -v` afterwards. Model-dependent requests return 503 in this stack. Diagrams in `docs/diagrams.md` should parse with Mermaid 11. Regenerate the screenshots with `scripts/screenshots.py` (see [user interface tour](user_interface.md)) when a page changes.
 
 Check role restrictions, cross-course access and state transitions alongside the visible workflow. Evidence from a synthetic browser, local inference run, Moodle import or human rating should identify its environment and inputs. Record observations and unexecuted requirements in [TEST_REPORT.md](TEST_REPORT.md). Update the relevant guide and API description in the same change as the implementation. The [contributor instructions](../AGENTS.md) define the repository conventions.

@@ -1,5 +1,7 @@
 # Architecture and trust boundaries
 
+The [diagrams and schemas](diagrams.md) page shows the Compose topology, the data model, the question lifecycle, the practice-session state machine, and the evaluation and generation sequences.
+
 FastAPI serves the React/TypeScript build and API at one browser origin. PostgreSQL persists account sessions, enrollment, source versions, objective mappings, question versions, publications, audit events, jobs, and exam state. A Compose migration service applies the SQL files in a transaction. The database and llama.cpp run on an internal network and have no published ports. The application additionally has an egress network for public HTML import.
 
 ```mermaid
@@ -41,7 +43,7 @@ The application associates academic years, topics, learning objectives and sourc
 
 The generation worker handles one item at a time and persists progress after each item. It uses a PostgreSQL advisory lock shared with the examiner, yields between items, and checks for pending evaluations before claiming a job. Cancellation prevents a running job step from committing any late model result. A replacement worker resumes queued work under an exclusive worker lock. A running model request may complete before the next request can use the inference slot.
 
-The bank holds immutable question content and exact source text. Publication references an approved version ID. Exam selection snapshots publication IDs inside the selection transaction and retirement affects new selections. Student preview uses a whitelist of fields.
+Teaching-file uploads are parsed before the course transaction begins, so a long PDF does not hold the course row lock. The write transaction then rechecks course access before saving the snapshot. The bank holds immutable question content and exact source text. Publication references an approved version ID. Exam selection snapshots publication IDs inside the selection transaction and retirement affects new selections. Student preview uses a whitelist of fields.
 
 ```mermaid
 stateDiagram-v2
@@ -74,7 +76,7 @@ stateDiagram-v2
 
 ## Practice sessions
 
-The oral examiner uses browser microphone capture and HTTP audio uploads, with local Silero VAD through Faster-Whisper. Kokoro returns synthesized WAV to the browser. The browser controls playback and capture, while the server authorizes transitions and applies revision checks. The optional Three.js avatar follows playback amplitude and uses a CSS fallback when WebGL 2 is unavailable. Transcript text exists in process during evaluation and is persisted only when retention is configured and the student consents. For graded turns, the server validates every criterion and computes the total. If the model leaves coaching blank, the server uses the validated rubric to identify a criterion to review. A clarification request returns to the question without creating a score. Aggregate rubric scores and feedback are stored for formative use. Default retention is zero days for the transcript. The software does not persist raw audio.
+The oral examiner uses browser microphone capture and HTTP audio uploads, with local Silero VAD through Faster-Whisper. Kokoro returns synthesized WAV to the browser. If synthesis fails, the speech request returns HTTP 503 and the written question remains available for typed practice. Audio decoding flushes the resampler so the end of an answer reaches the recogniser. The browser controls playback and capture, while the server authorizes transitions and applies revision checks. The optional Three.js avatar follows playback amplitude and uses a CSS fallback when WebGL 2 is unavailable. Transcript text exists in process during evaluation and is persisted only when retention is configured and the student consents. For graded turns, the server validates every criterion and computes the total. If the model leaves coaching blank, the server uses the validated rubric to identify a criterion to review. A clarification request returns to the question without creating a score. Aggregate rubric scores and feedback are stored for formative use. Default retention is zero days for the transcript. The software does not persist raw audio.
 
 ```mermaid
 stateDiagram-v2
