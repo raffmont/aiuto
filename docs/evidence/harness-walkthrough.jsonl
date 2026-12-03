@@ -1,0 +1,24 @@
+{"data": "synthetic", "step": "environment", "ok": true, "browser": "159.0.8154.6", "origin": "http://localhost:18790"}
+{"data": "synthetic", "step": "sign-in keyboard skip link and failed sign-in message", "ok": true, "ms": 285, "skip_link_focus_visible": true, "error_text": "Incorrect username or password"}
+{"data": "synthetic", "step": "sign-in reflow at 320 CSS px", "ok": true, "ms": 38, "no_horizontal_scroll": true}
+{"data": "synthetic", "step": "professor keyboard sign-in", "ok": true, "ms": 254, "tab_presses": 3, "focus_visible": true}
+{"data": "synthetic", "step": "professor keyboard tab Sources", "ok": true, "ms": 34, "tab_presses": 4, "focus_visible": true}
+{"data": "synthetic", "step": "professor keyboard tab Generate", "ok": true, "ms": 31, "tab_presses": 1, "focus_visible": true}
+{"data": "synthetic", "step": "professor keyboard tab Question bank", "ok": true, "ms": 35, "tab_presses": 1, "focus_visible": true}
+{"data": "synthetic", "step": "professor keyboard tab Analytics", "ok": true, "ms": 30, "tab_presses": 1, "focus_visible": true}
+{"data": "synthetic", "step": "professor keyboard tab Audit", "ok": true, "ms": 35, "tab_presses": 1, "focus_visible": true}
+{"data": "synthetic", "step": "professor creates a draft", "ok": true, "ms": 168}
+{"data": "synthetic", "step": "approval without rationale is refused with a message", "ok": true, "ms": 85, "error_text": "Document the professor’s validation before approval"}
+{"data": "synthetic", "step": "approve with rationale and publish", "ok": true, "ms": 242}
+{"data": "synthetic", "step": "revised draft created as a new version and rejected", "ok": true, "ms": 278}
+{"data": "synthetic", "step": "published version retired", "ok": true, "ms": 169}
+{"data": "synthetic", "step": "question bank reflow at 320 CSS px", "ok": true, "ms": 45, "no_horizontal_scroll": true}
+{"data": "synthetic", "step": "generation job queued from the UI", "ok": true, "ms": 434, "generation": false, "job": "Job 3 · queued", "result": "canceled"}
+{"data": "synthetic", "step": "analytics and audit trail", "ok": true, "ms": 67, "audit_actions": ["course.enrolled", "course.seeded", "exam.started", "exam.stopped", "job.canceled", "job.queued", "version.approve", "version.created", "version.publish", "version.reject", "version.retire"]}
+{"data": "synthetic", "step": "auditor workspace is read-only", "ok": true, "ms": 288, "generate_tab": 0, "new_question_button": 0}
+{"data": "synthetic", "step": "student keyboard sign-in and formative labels", "ok": true, "ms": 265, "tab_presses": 3, "focus_visible": true, "synthetic_label": true}
+{"data": "synthetic", "step": "student written preview by keyboard", "ok": true, "ms": 69, "tab_presses": 3, "focus_visible": true, "questions": 8}
+{"data": "synthetic", "step": "student typed practice", "ok": true, "ms": 283, "answer_ms": 103, "outcome": "unavailable message", "message": "Local evaluation unavailable. Reload the current question to try again."}
+{"data": "synthetic", "step": "student practice reflow at 320 CSS px", "ok": true, "ms": 47, "no_horizontal_scroll": true}
+{"data": "synthetic", "step": "privacy notice and personal data export", "ok": true, "ms": 142, "export_keys": ["account", "answers", "courses_assigned", "courses_owned", "enrollments", "identities", "practice", "recorded_actions"]}
+{"data": "synthetic", "step": "summary", "ok": true, "steps": 22}

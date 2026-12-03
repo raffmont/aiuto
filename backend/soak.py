@@ -2,15 +2,13 @@
 import argparse
 import time
 
-from .smoke import check, client, note
+from .smoke import check, client, note, seed_course
 from .voice import synthesize
 
 
 def soak(minutes):
-    with client("professor", "PROFESSOR") as professor:
-        demo = next(record for record in check(professor.get("/courses")) if record["title"] == "Computer Architecture")
     with client("student", "STUDENT") as student:
-        current = check(student.post(f"/courses/{demo['id']}/exams", json={"mode": "training", "language": "en", "length": 2}))
+        current = check(student.post(seed_course(student) + "/exams", json={"mode": "training", "language": "en", "length": 2}))
         path = f"/exams/{current['id']}"
         start = time.monotonic()
         duration = minutes * 60

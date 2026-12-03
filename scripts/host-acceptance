@@ -1,0 +1,132 @@
+#!/bin/sh
+# Guided maintenance-window acceptance run on the GPU host.
+#
+#   scripts/host-acceptance [--live DIR] [--port PORT] [--dry-run]
+#
+# Run it from a separate test checkout (not the live one). It stops the live web, worker and llm
+# containers to free the GPU (the live database keeps running), starts an isolated model-enabled
+# project, runs the automated harnesses, pauses for the browser and microphone sessions, and then
+# always removes the isolated project and restarts the live stack, also after a failure or Ctrl-C.
+# Each step asks for confirmation. Set AIUTO_SSH_HOST to the name your workstation uses for this host. Results go to .runtime/acceptance/<timestamp>/ (git-ignored).
+set -eu
+cd "$(dirname "$0")/.."
+live="$HOME/aiuto" port=18791 dry=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --live) [ $# -ge 2 ] || exit 2; live=$2; shift 2 ;;
+    --port) [ $# -ge 2 ] || exit 2; port=$2; shift 2 ;;
+    --dry-run) dry=true; shift ;;
+    *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  esac
+done
+here=$(pwd -P)
+live=$(cd "$live" && pwd -P)
+if [ "$here" = "$live" ]; then
+  printf 'Run this from a separate test checkout, not the live one (%s).\n' "$live" >&2
+  exit 2
+fi
+for file in compose.yaml aiuto .env; do
+  [ -e "$live/$file" ] || { printf 'No live deployment at %s (missing %s).\n' "$live" "$file" >&2; exit 2; }
+done
+[ -e .models ] || { printf 'Link the models first: ln -s %s/.models .models\n' "$live" >&2; exit 2; }
+out="$here/.runtime/acceptance/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$out"
+started=$(date +%s)
+stopped_live=false gpu_pid='' isolated_up=false
+
+say() { printf '\n== %s\n' "$*"; }
+run() {
+  if $dry; then printf '   [dry-run] %s\n' "$*"; else sh -c "$*"; fi
+}
+# Commands for the live stack never see the isolated project's Compose variables.
+live_run() {
+  if $dry; then printf '   [dry-run] (live) %s\n' "$*"; return 0; fi
+  (cd "$live" && env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u COMPOSE_ENV_FILES -u AIUTO_ENV_FILE sh -c "$*")
+}
+confirm() {
+  printf '%s [Enter = run, s = skip, q = quit] ' "$1"
+  if $dry; then printf '(dry-run: yes)\n'; return 0; fi
+  { read -r answer </dev/tty; } 2>/dev/null || read -r answer || answer=q
+  case "$answer" in s|S) return 1 ;; q|Q) exit 1 ;; *) return 0 ;; esac
+}
+step() {
+  label=$1; shift
+  say "$label"
+  confirm "Run it?" || { printf '   skipped\n'; printf '%s\tskipped\n' "$label" >> "$out/steps.tsv"; return 0; }
+  begin=$(date +%s)
+  if run "$*"; then
+    printf '%s\tok\t%ss\n' "$label" "$(( $(date +%s) - begin ))" >> "$out/steps.tsv"
+  else
+    printf '%s\tFAILED\n' "$label" >> "$out/steps.tsv"
+    printf '   FAILED. ' >&2
+    confirm "Continue with the next step?" || exit 1
+  fi
+}
+
+restore() {
+  status=$?
+  trap - EXIT INT TERM
+  set +e
+  [ -n "$gpu_pid" ] && kill "$gpu_pid" 2>/dev/null
+  if $isolated_up; then
+    say "Removing the isolated project"
+    run "docker compose down -v"
+  fi
+  if $stopped_live; then
+    say "Restarting the live stack"
+    live_run "./aiuto start && ./aiuto test > '$out/live-tests.txt' 2>&1" \
+      && printf '   live stack restarted, live tests passed\n' \
+      || printf '   LIVE RESTART OR TEST FAILED: check it now with ./aiuto status in %s\n' "$live" >&2
+  fi
+  printf '\nWindow length: %s min. Results: %s\n' "$(( ($(date +%s) - started) / 60 ))" "$out"
+  [ -f "$out/steps.tsv" ] && cat "$out/steps.tsv"
+  exit "$status"
+}
+trap restore EXIT
+trap 'exit 130' INT TERM
+
+say "Live checks"
+if ! $dry; then
+  live_count=$(live_run "docker compose exec -T db psql -U aiuto -d aiuto -tAc \"SELECT (SELECT count(*) FROM exams WHERE state NOT IN ('finished','stopped','error')) || ' live sessions, ' || (SELECT count(*) FROM jobs WHERE state IN ('queued','running')) || ' pending jobs'\"")
+  printf '   %s\n' "$live_count"
+  case "$live_count" in
+    "0 live sessions, 0 pending jobs") ;;
+    *) printf '   Students or jobs are active. Wait, or quit and retry later.\n' ;;
+  esac
+fi
+confirm "Stop the live web, worker and llm containers now (the database keeps running)?" || exit 1
+stopped_live=true
+live_run "docker compose stop web worker llm"
+
+eval "$(scripts/isolated accept "$port")"
+isolated_up=true
+step "Build and start the isolated GPU project, seed it and run the tests" \
+  "docker compose build web && ./aiuto start && ./aiuto seed && ./aiuto test > '$out/tests.txt' 2>&1 && tail -n 3 '$out/tests.txt'"
+if ! $dry && command -v nvidia-smi >/dev/null 2>&1; then
+  nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu --format=csv -l 1 > "$out/gpu.csv" 2>/dev/null &
+  gpu_pid=$!
+fi
+step "Generation in both languages (FR-06 to FR-08), about 10 to 20 min" \
+  "./aiuto generation run --languages en it > '$out/generation.jsonl' && tail -n 1 '$out/generation.jsonl'"
+step "Cancellation during inference (FR-20)" \
+  "./aiuto generation run --cancel-running > '$out/cancel.jsonl' && cat '$out/cancel.jsonl'"
+step "Professor review sheet" \
+  "./aiuto generation sheet < '$out/generation.jsonl' > '$out/review.csv' && wc -l '$out/review.csv'"
+step "Load with 30 spoken turns per language (NF-04 server, NF-05), about 15 to 25 min" \
+  "./aiuto load --students 4 --seconds 60 --turns 30 --voice > '$out/load.jsonl' && grep -E 'admission|turn latency' '$out/load.jsonl'"
+step "Moodle native import of the seed export (FR-11)" \
+  "scripts/test-moodle > '$out/moodle.jsonl' && cat '$out/moodle.jsonl'"
+
+say "Browser sessions from your workstation"
+ssh_host=${AIUTO_SSH_HOST:-$(hostname)}
+cat <<EOF
+   1. Tunnel:      ssh -N -L $port:127.0.0.1:$port $ssh_host
+   2. Walkthrough: ssh $ssh_host 'cat $AIUTO_ENV_FILE' | AIUTO_BROWSER_URL=http://localhost:$port python3 scripts/walkthrough.py --generation --out walk.jsonl
+   3. Microphone:  ssh $ssh_host 'cat $AIUTO_ENV_FILE' | AIUTO_BROWSER_URL=http://localhost:$port python3 scripts/mic_session.py --language en --participant P1 --out mic.jsonl
+                   ssh $ssh_host 'cat $AIUTO_ENV_FILE' | AIUTO_BROWSER_URL=http://localhost:$port python3 scripts/mic_session.py --language it --mode simulation --participant P2 --out mic.jsonl
+   Copy walk.jsonl and mic.jsonl into $out when done.
+EOF
+if ! $dry; then
+  printf '\nPress Enter when the browser sessions are finished, to tear down and restart the live stack. '
+  { read -r _ </dev/tty; } 2>/dev/null || read -r _ || true
+fi

@@ -1,5 +1,49 @@
 # AIuto acceptance report
 
+## Acceptance harnesses on 3 December 2026
+
+This change turns the checks that were not executed on 2 December into repeatable harnesses. It runs every part that does not need a person or the GPU host. All inputs were synthetic. The run used macOS 26.6.2 arm64 with Docker Engine 28.5.2 and Compose 2.40.3. It ran as the Compose project `aiuto-review`, created by `scripts/isolated review 18790 --cpu`, with db, migrate, web and maintenance, its own volume, loopback port 18790 and no model files. The final image was `aiuto-app:review` at `sha256:18949539b281d74127b1e57eb3e8a73d4585ec27ad40409755d63edd9e0c6f6d`. The browser was Playwright Chromium headless shell 159.0.8154.6. The workspace has no Git metadata.
+
+### Changes
+
+| Area | Before | Now |
+| --- | --- | --- |
+| Isolated stacks | Manual env file and override, described in prose | `scripts/isolated NAME PORT [--cpu]` writes a private env file and override and prints the Compose variables. It refuses the live name and port and warns about low free GPU memory. |
+| Physical microphone (FR-14, FR-15, NF-04 client) | No procedure. Browser checks used a fake device and stub responses. | `scripts/mic_session.py` opens a visible browser for a consenting participant and records the state sequence, the time from upload to audible playback, the delay from interrupt to pause, and operator confirmations. It stores no audio, transcripts or feedback text. It stops any session it leaves open, because a live session blocks every other student. |
+| UI walkthrough on the host (FR-09, FR-10, NF-09, NF-11) | `tests/browser_check.py` covered navigation and oral launches only. | `scripts/walkthrough.py` drives both workspaces and the auditor view by keyboard and mouse through 22 steps and refuses the live port. |
+| Question generation (FR-06–FR-08, FR-20) | `smoke generation` checked one English job. | `./aiuto generation run` covers all five types in both languages with timings, model flags and structural checks. `--cancel-running` checks cancellation during inference. `sheet` produces the professor review CSV. A timed-out job is canceled. |
+| Moodle import (FR-11) | Hard-coded seed counts. It always exported from the default project and masked the container's exit status. | Expected questions come from the artifact. Moodle's own XML writer re-exports them and compares name, type, text and fractions. `--xml` imports any downloaded artifact and `--course` selects a course. The script uses the selected Compose project, reports install failures, accepts an optional `MOODLE_SHA256` and cleans up. |
+| Load and latency (NF-04 server, NF-05) | Only the sequential benchmark and one soak session | `./aiuto load` runs concurrent student and professor reads, simultaneous session admission, and optional typed or synthetic-speech turns. It deactivates its accounts afterwards. |
+| Soak check | Looked up the seed course through the professor, which fails after reassignment | Uses the shared `seed_course` helper, which looks it up through the student enrollment. Covered by a regression test. |
+
+### Results on the isolated CPU stack
+
+- `./aiuto test`: 23 tests passed. Five were new: percentiles, pairing of microphone events, the review sheet, structural item checks and the seed-course lookup ([log](evidence/harness-tests.txt)).
+- Walkthrough: all 22 steps passed ([steps](evidence/harness-walkthrough.jsonl)).
+  - The skip link and every keyboard target showed `:focus-visible`. Professor tabs needed 1–4 Tab presses each.
+  - A failed sign-in showed "Incorrect username or password". Approval without a rationale showed the validation message. The draft → approved → published → retired lifecycle and a rejected revision completed in the UI, and the audit trail listed each action.
+  - A UI-queued job was canceled. The auditor had no Generate tab and no New question button.
+  - Students saw both formative labels and the synthetic-course label, and the written preview listed 8 questions without the retired one.
+  - Typed practice showed the 503 message "Local evaluation unavailable…" because no model was present.
+  - Pages at 320 CSS px had no horizontal scroll. The privacy export downloaded valid JSON.
+- Load, 4 synthetic students and 1 professor for 20 s ([records](evidence/harness-load.jsonl)): all 5,565 read requests returned 200. Student read p95 was 28–59 ms and the professor dashboard p95 was 56 ms. Of four simultaneous starts, one was admitted and three returned 409, so NF-05 remains FAIL at one live session. Typed turns returned 503 (no model), and the harness recorded them without latency values.
+- Generation without a worker: the job did not finish within the 5 s test timeout and was canceled. The review sheet converted a synthetic record. No drafts were generated.
+- Microphone rehearsal with `--synthetic` in English and Italian ([records](evidence/harness-mic-rehearsal.jsonl)): the speech endpoint returned 503 and the harness recorded "Local speech is temporarily unavailable." It also recorded `reached_end: false` and `stopped_by_harness: true`, and no session was left live. This verifies the harness, not FR-14.
+- Moodle 4.5.4 (Build 20250414) natively imported the synthetic course export: 12 questions as 6 essay, 4 multiple-choice and 2 true/false, matching the counts in the artifact. Moodle's own XML writer re-exported them, and the name, type, question text and answer fractions matched the artifact for every question ([record](evidence/harness-moodle.jsonl)). The downloaded source archive's SHA-256 was `cf5045f738e4984dfe7be40e8d01a89da6614fcf32c5e1504496ea42cd21624e`. GitHub does not guarantee byte-identical archives, so `MOODLE_SHA256` is optional. No deliberately mismatched artifact was run, so the mismatch branch is unexercised.
+
+### Still to execute on the GPU host
+
+These require the model stack, a person or both. Their statuses in the tables below are unchanged:
+
+1. FR-14/FR-15/NF-04 client: `mic_session.py` with one consenting participant per language on a model-enabled isolated stack, through an SSH tunnel to its loopback port.
+2. FR-06–FR-08: `./aiuto generation run --languages en it` then `./aiuto generation sheet`, followed by an independent professor review of the CSV. FR-20: `./aiuto generation run --cancel-running`.
+3. NF-04 server, NF-05: `./aiuto load --students 4 --seconds 60 --turns 30 --voice` with `nvidia-smi` sampling.
+4. FR-09/NF-11 on the target: `walkthrough.py --generation` against the host's isolated stack.
+5. FR-11 on the candidate artifact: `scripts/test-moodle --xml` with the Question bank export after review.
+6. NF-10 remains blocked on independent human ratings.
+
+`scripts/host-acceptance` runs items 1–4 and the seed-export Moodle check in one maintenance window. It was exercised on this workstation with `--dry-run` and with a stub `docker` whose build step failed. After that failure, it removed the isolated project `aiuto-accept` and then restarted and tested the live stack without the isolated Compose variables. It has not yet run on the host.
+
 ## Review, fixes and target upgrade on 2 December 2026
 
 All inputs in this run were synthetic. A CPU-only check ran on macOS arm64 with Docker Engine 28.5.2 as the separate Compose project `aiuto-review` (db, migrate, web and maintenance, loopback port 18790, own volume, no model files). Image `aiuto-app:review` was `sha256:ab284d21a34581b0c3f135e188b491128820c3f87a6961f0165f751f9deafb7f`. The workspace had no Git metadata; the published branch identifies the tested snapshot.

@@ -34,6 +34,18 @@ def check(response, status=200):
     return response.content
 
 
+def seed_course(student):
+    """Return the synthetic seed course path, found through the fixture student's enrollment.
+
+    The seed course may have a new lead professor, so the professor's course list is not reliable.
+    """
+    course = next((c for c in check(student.get("/courses"))
+                   if c["title"] == "Computer Architecture" and c["synthetic"]), None)
+    if course is None:
+        raise SystemExit("The fixture student is not enrolled in the synthetic Computer Architecture course")
+    return f"/courses/{course['id']}"
+
+
 def note(check_name, **details):
     print(json.dumps({"data": "synthetic", "check": check_name, **details}), flush=True)
 
@@ -216,11 +228,8 @@ def main():
     if args.check == "verification":
         verification()
         return
-    # The seeded course may have a new lead professor, so locate it through the fixture student's enrollment.
     with client("student", "STUDENT") as student:
-        demo = next(c for c in check(student.get("/courses"))
-                    if c["title"] == "Computer Architecture" and c["synthetic"])
-        base = f"/courses/{demo['id']}"
+        base = seed_course(student)
         if args.check == "voice":
             policy = check(student.get("/exams/policy"))
             assert (policy["transcript_days"] > 0) == args.retain

@@ -121,6 +121,8 @@ docker compose logs --tail=100 web worker llm db
 ./aiuto stop
 ~~~
 
+Acceptance checks that create records run on a separate Compose project that `scripts/isolated` prepares. Use it for the browser walkthrough, the physical-microphone session, `./aiuto generation`, `./aiuto load` and `scripts/test-moodle`. See [Development and verification](docs/development.md#acceptance-harnesses).
+
 Stop preserves state. Deploy from a git clone of this repository that tracks `main`. `.env`, `.models`, `.runtime`, `.docker-data` and the logo files in `branding/` are ignored, so `git pull` leaves them untouched, and the database lives in the Compose volume. To deploy an update, take a database backup as below, tag the running image for rollback with `docker tag aiuto-app:local aiuto-app:rollback-$(date +%Y%m%d-%H%M)`, run `git pull --ff-only`, then rebuild and restart. Start runs the migration service before the application services, and the web health check gates readiness.
 
 ~~~sh

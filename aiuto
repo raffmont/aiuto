@@ -31,6 +31,8 @@ PY
   seed) docker compose run --rm migrate python -m backend.seed ;;
   bench|benchmark) shift; docker compose exec -T web python -m backend.benchmark "$@" ;;
   calibrate) shift; exec python3 -m backend.calibration "$@" ;;
+  load) shift; docker compose exec -T web python -m backend.load "$@" ;;
+  generation) shift; docker compose exec -T web python -m backend.generation_check "$@" ;;
   start)
     for asset in Qwen3-8B-Q4_K_M.gguf whisper/model.bin kokoro/kokoro-v1.0.onnx kokoro/voices-v1.0.bin; do
       if [ ! -r ".models/$asset" ]; then
@@ -48,7 +50,7 @@ PY
     grep '^AIUTO_ORIGIN=' .env
     ;;
   *)
-    printf '%s\n' 'Usage: ./aiuto doctor|bootstrap|models|migrate|identity|seed|start|stop|status|test|benchmark|calibrate|demo' >&2
+    printf '%s\n' 'Usage: ./aiuto doctor|bootstrap|models|migrate|identity|seed|start|stop|status|test|benchmark|load|generation|calibrate|demo' >&2
     exit 2
     ;;
 esac

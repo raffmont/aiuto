@@ -1,9 +1,27 @@
 #!/bin/sh
+# Import an AIuto Moodle XML artifact with a disposable Moodle's native importer and compare a re-export.
+#
+#   scripts/test-moodle                          # export the published synthetic course from the current project
+#   scripts/test-moodle --course "Title"         # another course the administrator can read
+#   scripts/test-moodle --xml path/to/file.xml   # an artifact downloaded from the Question bank
+#
+# Moodle and its database run on an internal Docker network with tmpfs storage and are removed afterwards.
+# The current Compose project is used for the export, so select an isolated one with scripts/isolated.
+# Prints one JSON line of evidence. Set MOODLE_SHA256 to verify a downloaded Moodle source archive.
 set -eu
 cd "$(dirname "$0")/.."
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+xml='' course='Computer Architecture' tag=v4.5.4
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --xml) [ $# -ge 2 ] || usage; xml=$2; shift 2 ;;
+    --course) [ $# -ge 2 ] || usage; course=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
 mkdir -p .runtime
 run=$(mktemp -d "$PWD/.runtime/moodle-check.XXXXXXXX")
-network="aiuto-moodle-$(basename "$run")"
+network="aiuto-moodle-$(basename "$run" | tr 'A-Z' 'a-z')"
 database="$network-db"
 pg_image='postgres:17.5-bookworm@sha256:fbcea1bd13b6a882cd6caa6b58db3ae5c102efe50ec625b3e2a5cbc50db5bfe4'
 php_image='moodlehq/moodle-php-apache:8.3@sha256:514011c7f2cf58feb8f6bb8cbaabaaac74c52548b87e37202eadd167e5febc8f'
@@ -11,29 +29,44 @@ db_password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(27))')
 cleanup() {
   docker stop "$database" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
+  rm -rf "$run" 2>/dev/null || true
 }
 trap cleanup EXIT
-mkdir "$run/source"
-if [ -f .runtime/moodle/source.tar.gz ]; then
-  tar -xzf .runtime/moodle/source.tar.gz --strip-components=1 -C "$run/source"
+if [ -n "$xml" ]; then
+  cp "$xml" "$run/aiuto.xml"
+  origin="file"
 else
-  curl -fsSL --retry 3 https://codeload.github.com/moodle/moodle/tar.gz/refs/tags/v4.5.4 |
-    tar -xz --strip-components=1 -C "$run/source"
-fi
-docker compose exec -T web python -c '
-import sys
+  AIUTO_COURSE=$course docker compose exec -T -e AIUTO_COURSE web python -c '
+import os, sys
 from backend.smoke import client, check
-with client("professor", "PROFESSOR") as professor:
-    course = next(c for c in check(professor.get("/courses")) if c["title"] == "Computer Architecture")
-    sys.stdout.buffer.write(check(professor.get("/courses/" + str(course["id"]) + "/moodle.xml")))
+with client("admin", "ADMIN") as admin:
+    course = next(c for c in check(admin.get("/courses")) if c["title"] == os.environ["AIUTO_COURSE"] and c.get("synthetic", True))
+    sys.stdout.buffer.write(check(admin.get("/courses/" + str(course["id"]) + "/moodle.xml")))
 ' > "$run/aiuto.xml"
+  origin="course export"
+fi
+mkdir "$run/source"
+archive=.runtime/moodle/source.tar.gz
+if [ ! -f "$archive" ]; then
+  mkdir -p .runtime/moodle
+  curl -fsSL --retry 3 -o "$archive.part" "https://codeload.github.com/moodle/moodle/tar.gz/refs/tags/$tag"
+  mv "$archive.part" "$archive"
+fi
+if [ -n "${MOODLE_SHA256:-}" ]; then
+  printf '%s  %s\n' "$MOODLE_SHA256" "$archive" | python3 -c '
+import hashlib, sys
+digest, path = sys.stdin.read().split()
+if hashlib.sha256(open(path, "rb").read()).hexdigest() != digest:
+    sys.exit("Moodle source archive checksum mismatch")'
+fi
+tar -xzf "$archive" --strip-components=1 -C "$run/source"
 cp tests/moodle_native.php "$run/import.php"
 docker network create --internal "$network" >/dev/null
 docker run --rm -d --name "$database" --network "$network" --network-alias database \
   --tmpfs /var/lib/postgresql/data:size=512m -e POSTGRES_DB=moodle -e POSTGRES_USER=moodle \
   -e "POSTGRES_PASSWORD=$db_password" "$pg_image" >/dev/null
 for attempt in $(seq 1 30); do
-  if docker exec "$database" pg_isready -h 127.0.0.1 -U moodle -d moodle; then break; fi
+  if docker exec "$database" pg_isready -q -h 127.0.0.1 -U moodle -d moodle; then break; fi
   sleep 1
 done
 docker run --rm --network "$network" --tmpfs /moodledata:rw,mode=0777,size=256m \
@@ -42,6 +75,14 @@ docker run --rm --network "$network" --tmpfs /moodledata:rw,mode=0777,size=256m 
   php -d max_input_vars=5000 /var/www/html/admin/cli/install.php --non-interactive --agree-license \
     --wwwroot=http://localhost --dataroot=/moodledata --dbtype=pgsql --dbhost=database \
     --dbname=moodle --dbuser=moodle --dbpass="$MOODLE_DB_PASSWORD" --fullname="Synthetic AIuto acceptance" \
-    --shortname="AIuto" --adminpass="Synthetic-Only-Admin-2026!" --adminemail=admin@example.invalid
+    --shortname="AIuto" --adminpass="Synthetic-Only-Admin-2026!" --adminemail=admin@example.invalid >/dev/null
   php /acceptance/import.php
-'
+' > "$run/moodle.log" 2>&1 || { tail -n 20 "$run/moodle.log" >&2; exit 1; }
+result=$(tail -n 1 "$run/moodle.log")
+python3 - "$run/aiuto.xml" "$origin" "$result" <<'PY'
+import hashlib, json, sys
+path, origin, result = sys.argv[1:]
+record = {"data": "synthetic", "check": "Moodle native import", "artifact": origin,
+          "artifact_sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(), **json.loads(result)}
+print(json.dumps(record))
+PY
