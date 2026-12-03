@@ -37,7 +37,7 @@ On 3 December 2026 at 18:48 CET, with no live session and no pending job, the li
 
 After `./aiuto bootstrap` and `./aiuto start` (`aiuto-app:local` `sha256:d5f840b290b4fa8d22b23e2202de7ef9f95d2c17aac5a2b8da7e720c092c3422`, `aiuto-avatar:local` `sha256:96245a361d8a8e371acbab23d0a55bc64e6ae5927a8f67f2f210bac843490532`), migration 7 was applied, the `voice` service loaded the converter on the GPU, and all services were running. `./aiuto test` passed 61 tests (3 skipped), and the converter tests passed in the live voice container. Signed in as the administrator, the voice list (28 English and 2 Italian voices, no custom voices yet), the Computation page (converter healthy on the GPU, model file present), the avatar library and the other console sections answered 200. No records were created on the live stack.
 
-To roll back, restore the dump, tag both rollback images as `:local`, check out `9bf4551` and start without rebuilding, then remove the `voice` container with `docker compose rm -sf voice`. Migration 7 only adds columns, a constraint value and tables.
+To roll back, first remove the `voice` container with `docker compose rm -sf voice` (the older Compose file does not define it), then restore the dump, tag both rollback images as `:local`, check out `9bf4551` and start without rebuilding. Migration 7 only adds columns, a constraint value and tables.
 
 ### Not verified
 
