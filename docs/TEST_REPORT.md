@@ -1,5 +1,13 @@
 # AIuto acceptance report
 
+## Network publication on Rainbow, 3 December 2026
+
+Commit `fa704b8` added `AIUTO_BIND`, whose default keeps loopback, and fixed the session state diagram in `architecture.md`, which did not parse. All 12 Mermaid diagrams in the README, `architecture.md` and `diagrams.md` then parsed with Mermaid 11.4.1. At 03:09 Europe/Rome, the reference host had no live sessions. A private database dump (23 table-data entries) and a copy of the previous `.env` were written to a new mode-700 directory, and the image was tagged `aiuto-app:rollback-20261203-030906`. After `git pull --ff-only`, `.env` was set to `AIUTO_BIND=0.0.0.0`, `AIUTO_PORT=8270` and `AIUTO_ORIGIN=http://193.205.230.76:8270`. `./aiuto bootstrap` and `./aiuto start` kept the image `sha256:32a3b7c5d2520052c500516f623025c9e8739c4e708976bdd73f7678b65da230` and republished web on `0.0.0.0:8270`. `./aiuto test` passed 23 tests.
+
+From an external workstation, `http://193.205.230.76:8270/api/health` and the index returned HTTP 200. A sign-in attempt for a nonexistent account with the new origin returned 401. The same request with the former `http://localhost:8780` origin returned 403, and port 8780 did not answer. Because the origin is plain HTTP on a public address, browsers block microphone access, so voice practice is unavailable there. Passwords are not encrypted in transit, and Microsoft or Google sign-in is refused. Typed practice and the professor workspace remain available. Docker's published port bypasses ufw. Which networks can reach port 8270 depends on the institutional firewall, which this check did not inspect.
+
+Rollback: restore the saved `.env` (or set `AIUTO_BIND=127.0.0.1`, `AIUTO_PORT=8780` and `AIUTO_ORIGIN=http://localhost:8780`) and run `./aiuto start`.
+
 ## Harness release on Rainbow, 3 December 2026
 
 Commit `4e86385`, merged as [raffmont/aiuto#1](https://github.com/raffmont/aiuto/pull/1), was deployed to the reference host at 03:03 Europe/Rome. Before the update, the live checkout was clean on `main` at `9f38c7c`. There were no live sessions and no queued or running jobs. A private custom-format dump (834,638 bytes) was written to a new mode-700 directory, and `pg_restore --list` read its 23 table-data entries. The running image `sha256:db20c046c08d0a34519fc018cc7447ca9af3551f7fd652498188986d759d1c77` was tagged `aiuto-app:rollback-20261203-030315`.
