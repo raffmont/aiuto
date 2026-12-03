@@ -14,7 +14,7 @@ import jwt
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .auth import create_session, same_origin, token_hash
+from .auth import create_session, primary_origin, same_origin, token_hash
 from .db import db
 
 router = APIRouter(prefix="/api/sso")
@@ -59,7 +59,7 @@ def provider(name):
 
 
 def public_origin():
-    origin = os.getenv("AIUTO_ORIGIN", "http://localhost:8780")
+    origin = primary_origin()
     parsed = urlsplit(origin)
     loopback = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
     if (not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment

@@ -4,7 +4,7 @@ AIuto reads deployment settings through Docker Compose. Use `.env.example` as th
 
 | Setting | Meaning |
 | --- | --- |
-| `AIUTO_PORT`, `AIUTO_ORIGIN` | Published port and exact browser origin, defaulting to `8780` and `http://localhost:8780` |
+| `AIUTO_PORT`, `AIUTO_ORIGIN` | Published port and exact browser origin, defaulting to `8780` and `http://localhost:8780`. `AIUTO_ORIGIN` can list several origins separated by commas, for example a public address and `http://localhost:PORT` for an SSH tunnel. Sign-in and changes are accepted from any listed origin. The first one decides whether session cookies are Secure and is the base of the SSO redirect URI |
 | `AIUTO_BIND` | Host address the web port is published on. The default, `127.0.0.1`, allows loopback access only. `0.0.0.0` publishes on every interface, and Docker’s published ports bypass host firewalls such as ufw. With a non-loopback plain-HTTP origin, browsers block the microphone, passwords travel unencrypted and SSO is refused, so prefer an HTTPS reverse proxy |
 | `AIUTO_DB_PASSWORD` | PostgreSQL password shared with the services that connect to the database |
 | `AIUTO_ADMIN_PASSWORD`, `AIUTO_PROFESSOR_PASSWORD`, `AIUTO_STUDENT_PASSWORD`, `AIUTO_AUDITOR_PASSWORD` | Credentials for initial demonstration seeding. Changing these variables does not reset existing account passwords |

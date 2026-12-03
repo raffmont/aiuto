@@ -25,14 +25,25 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def allowed_origins():
+    """Exact browser origins from the comma-separated AIUTO_ORIGIN. The first is the primary one."""
+    value = os.getenv("AIUTO_ORIGIN", "http://localhost:8780")
+    return [origin.strip().rstrip("/") for origin in value.split(",") if origin.strip()]
+
+
+def primary_origin():
+    origins = allowed_origins()
+    return origins[0] if origins else "http://localhost:8780"
+
+
 def same_origin(request):
     origin = request.headers.get("origin")
-    if origin != os.getenv("AIUTO_ORIGIN", "http://localhost:8780"):
+    if origin not in allowed_origins():
         raise HTTPException(403, "Invalid request origin")
 
 
 def secure_cookies():
-    return os.getenv("AIUTO_ORIGIN", "").startswith("https://")
+    return primary_origin().startswith("https://")
 
 
 def password_login_enabled():

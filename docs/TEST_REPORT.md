@@ -1,5 +1,11 @@
 # AIuto acceptance report
 
+## Public address and tunnel origins, 3 December 2026
+
+With `AIUTO_ORIGIN=http://193.205.230.76:8270`, a sign-in through an SSH tunnel at `http://localhost:8270` returned 403 "Invalid request origin", so voice practice was unreachable on the reference host. `AIUTO_ORIGIN` now accepts a comma-separated list. Sign-in and authenticated changes are accepted from any listed origin. The first origin still decides the Secure cookie attribute and the SSO redirect URI, and the smoke and load harnesses send it.
+
+The image `sha256:271e61bea465008ececd7b9656fa53c667c068ab706294787a27bf7aca8f9e3f` was built on macOS 26.6.2 arm64 and run as the disposable CPU project `aiuto-origincheck` on loopback port 18791, with `AIUTO_ORIGIN=http://localhost:18791,http://127.0.0.1:18791` and freshly seeded synthetic accounts. `./aiuto test` passed 26 tests, including the three new origin tests. Admin sign-in returned 200 with either listed origin and 403 with `Origin: http://193.205.230.76:8270`. The project and its volume were then removed.
+
 ## Network publication on Rainbow, 3 December 2026
 
 Commit `fa704b8` added `AIUTO_BIND`, whose default keeps loopback, and fixed the session state diagram in `architecture.md`, which did not parse. All 12 Mermaid diagrams in the README, `architecture.md` and `diagrams.md` then parsed with Mermaid 11.4.1. At 03:09 Europe/Rome, the reference host had no live sessions. A private database dump (23 table-data entries) and a copy of the previous `.env` were written to a new mode-700 directory, and the image was tagged `aiuto-app:rollback-20261203-030906`. After `git pull --ff-only`, `.env` was set to `AIUTO_BIND=0.0.0.0`, `AIUTO_PORT=8270` and `AIUTO_ORIGIN=http://193.205.230.76:8270`. `./aiuto bootstrap` and `./aiuto start` kept the image `sha256:32a3b7c5d2520052c500516f623025c9e8739c4e708976bdd73f7678b65da230` and republished web on `0.0.0.0:8270`. `./aiuto test` passed 23 tests.

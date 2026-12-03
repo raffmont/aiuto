@@ -4,7 +4,7 @@ AIuto exposes a same-origin HTTP API under `/api`. The shipped application uses 
 
 ## Authentication and authorisation
 
-Password login accepts JSON with `username` and `password` at `POST /api/login`, requires the configured `Origin`, and returns identity data and a CSRF token. The server issues the HttpOnly `aiuto_session` cookie. Institutional OpenID Connect uses `POST /api/sso/{provider}/start` and `GET /api/sso/{provider}/callback`. After either sign-in method, `GET /api/me` returns the signed-in identity and CSRF token. Authenticated mutations require the session cookie, the configured origin and an `X-CSRF-Token` header. `POST /api/logout` ends the current session.
+Password login accepts JSON with `username` and `password` at `POST /api/login`, requires an `Origin` listed in `AIUTO_ORIGIN`, and returns identity data and a CSRF token. The server issues the HttpOnly `aiuto_session` cookie. Institutional OpenID Connect uses `POST /api/sso/{provider}/start` and `GET /api/sso/{provider}/callback`. After either sign-in method, `GET /api/me` returns the signed-in identity and CSRF token. Authenticated mutations require the session cookie, the configured origin and an `X-CSRF-Token` header. `POST /api/logout` ends the current session.
 
 | Endpoint | Scope |
 | --- | --- |

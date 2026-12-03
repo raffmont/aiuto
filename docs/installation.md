@@ -20,9 +20,9 @@ For a new demonstration stack, run `./aiuto seed` to install synthetic accounts 
 
 ## Access and upgrades
 
-Compose publishes the web service on host loopback unless `AIUTO_BIND` names another address. On a remote host, forward the port from a trusted workstation or use an institutional HTTPS reverse proxy. The browser origin must match `AIUTO_ORIGIN`, including scheme and port. Valid local access supports microphone permissions on localhost.
+Compose publishes the web service on host loopback unless `AIUTO_BIND` names another address. On a remote host, forward the port from a trusted workstation or use an institutional HTTPS reverse proxy. The browser origin must match one of the comma-separated origins in `AIUTO_ORIGIN`, including scheme and port. Valid local access supports microphone permissions on localhost.
 
-To serve the network directly over plain HTTP, set `AIUTO_BIND=0.0.0.0`, the port, and `AIUTO_ORIGIN=http://HOST:PORT`, then run `./aiuto start`. That origin then replaces localhost, so a tunnel to the loopback port no longer passes the origin check. Over plain HTTP, browsers allow only typed practice and the professor workspace; voice practice needs HTTPS or localhost.
+To serve the network directly over plain HTTP, set `AIUTO_BIND=0.0.0.0`, the port, and `AIUTO_ORIGIN=http://HOST:PORT`, then run `./aiuto start`. To keep a tunnel to the loopback port working as well, list both origins, for example `AIUTO_ORIGIN=http://HOST:PORT,http://localhost:PORT`. Over plain HTTP, browsers allow only typed practice and the professor workspace; voice practice needs HTTPS or localhost.
 
 ```sh
 ssh -N -L 8780:127.0.0.1:8780 user@deployment-host

@@ -59,11 +59,13 @@ To run on a different port, set both AIUTO_PORT and AIUTO_ORIGIN before start. A
 
 ### Target host
 
-On the reference host the service is published at http://193.205.230.76:8270 (`AIUTO_BIND=0.0.0.0`, `AIUTO_PORT=8270`, `AIUTO_ORIGIN=http://193.205.230.76:8270`). Over that plain-HTTP origin, browsers block the microphone, so voice practice is unavailable there and passwords are not encrypted in transit. For voice practice, use an HTTPS origin or a loopback deployment reached through a tunnel such as:
+On the reference host the service is published at http://193.205.230.76:8270 (`AIUTO_BIND=0.0.0.0`, `AIUTO_PORT=8270`, `AIUTO_ORIGIN=http://193.205.230.76:8270,http://localhost:8270`). Over the plain-HTTP public origin, browsers block the microphone, so voice practice is unavailable there and passwords are not encrypted in transit. For voice practice, open http://localhost:8270 through a tunnel, which the second listed origin accepts:
 
 ~~~sh
-ssh -N -L 8780:127.0.0.1:8780 user@deployment-host
+ssh -N -L 8270:127.0.0.1:8270 user@deployment-host
 ~~~
+
+`AIUTO_ORIGIN` accepts a comma-separated list. The first origin decides the cookie Secure attribute and the SSO redirect URI.
 
 For a separately authorized HTTPS reverse proxy, set AIUTO_ORIGIN to the exact HTTPS origin, retain the loopback binding, and point the proxy at that published port. Session cookies use the Secure attribute with an HTTPS origin.
 

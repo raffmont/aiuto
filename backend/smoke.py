@@ -15,7 +15,7 @@ from .db import db
 from .voice import synthesize
 
 BASE = "http://127.0.0.1:8000/api"
-ORIGIN = os.environ.get("AIUTO_ORIGIN", "http://localhost:8780")
+ORIGIN = os.environ.get("AIUTO_ORIGIN", "http://localhost:8780").split(",")[0].strip().rstrip("/")
 
 
 @contextmanager
