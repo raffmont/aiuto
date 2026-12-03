@@ -16,6 +16,7 @@ flowchart LR
             migrate["migrate<br/>one-shot SQL migrations"]
             llm["llm<br/>llama.cpp, Qwen3-8B Q4_K_M<br/>GPU"]
             avatar["avatar<br/>SDXL base 1.0, YuNet<br/>avatar job queue, GPU"]
+            voice["voice<br/>OpenVoice V2 tone colour converter<br/>HTTP on port 8090, GPU"]
             db[("db<br/>PostgreSQL 17<br/>volume: database")]
         end
         models[/".models (read-only bind)"/]
@@ -31,15 +32,17 @@ flowchart LR
     migrate --> db
     avatar --> db
     web -- "OpenAI-compatible chat API" --> llm
+    web -- "speaker embeddings, custom voice conversion" --> voice
     worker --> llm
     models --> web
     models --> llm
     models --> avatar
+    models --> voice
     branding --> web
     web -- "imports network (egress)" --> internet
 ```
 
-Only `web` publishes a port, on loopback by default (`AIUTO_BIND`). PostgreSQL and llama.cpp have no published ports. `web` is the only service on the egress network, which it uses for public HTML import, the OpenID Connect token and key endpoints and the SMTP server. The `avatar` service reads its jobs from PostgreSQL and writes the finished portrait back to it, so it needs no other connection.
+Only `web` publishes a port, on loopback by default (`AIUTO_BIND`). PostgreSQL and llama.cpp have no published ports. `web` is the only service on the egress network, which it uses for public HTML import, the OpenID Connect token and key endpoints and the SMTP server. The `avatar` service reads its jobs from PostgreSQL and writes the finished portrait back to it, so it needs no other connection. The `voice` service has no database access: `web` sends it audio and speaker embeddings and receives embeddings or converted audio.
 
 ## Data model
 
@@ -76,6 +79,7 @@ erDiagram
     avatars |o--o{ courses : "presents"
     jobs |o--o| avatars : "generates"
     accounts |o--o{ avatars : "created_by"
+    accounts |o--o{ voices : "created_by"
     accounts |o--o{ site_settings : "updated_by"
     courses |o--o{ metrics : ""
 
@@ -155,14 +159,31 @@ erDiagram
         bigint id PK
         text name
         text style "stylized|cartoon|photorealistic"
-        text origin "procedural|generated"
+        text origin "procedural|generated|uploaded"
         text prompt
         bigint seed
         jsonb config
         bytea image "WebP"
+        bytea source "uploaded picture until ready"
         jsonb mouth
+        jsonb consent "required for uploaded"
         text state "pending|ready|failed"
         bigint job_id FK
+    }
+    voices {
+        bigint id PK
+        text name
+        real_array embedding "256 values"
+        text base_en
+        text base_it
+        real tau
+        real speech_seconds
+        jsonb consent
+        bigint created_by FK
+    }
+    voice_bases {
+        text voice PK "Kokoro voice"
+        real_array embedding "256 values"
     }
     account_tokens {
         text token_hash PK
@@ -194,7 +215,7 @@ erDiagram
     }
 ```
 
-`site_assets` holds an uploaded logo and `service_status` the heartbeats of `worker` and `avatar`. Neither is linked to other tables.
+`site_assets` holds an uploaded logo and `service_status` the heartbeats of `worker` and `avatar`. Neither is linked to other tables. A course's `voice_en` or `voice_it` holds a Kokoro voice name or `custom:<id>` for a row of `voices`; the reference is checked under a share lock when it is saved, and deleting a voice is refused while an active course uses it. `voice_bases` caches the embedding of each Kokoro base voice.
 
 Database triggers from `migrations/002.sql` make a version immutable once reviewed and allow a publication only for an approved version. A publication can change only by setting `retired_at` once. The partial unique index `exams_one_live` admits one live exam across the deployment, because the examiner and the generator share one GPU inference slot.
 
@@ -306,8 +327,9 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> ready : stylized 3D character (procedural, drawn in the browser)
     [*] --> pending : POST /api/admin/avatars/generate (job queued)
-    pending --> ready : SDXL portrait and detected mouth stored
-    pending --> failed : generation error or job canceled
+    [*] --> pending : POST /api/admin/avatars/upload (picture stored, job queued)
+    pending --> ready : portrait and detected mouth stored (uploaded picture deleted)
+    pending --> failed : generation or picture error, or job canceled
     failed --> pending : POST /api/admin/avatars/{aid}/retry (new job)
     ready --> [*] : DELETE, only when no course uses it
     failed --> [*] : DELETE
@@ -338,4 +360,35 @@ sequenceDiagram
     UI->>W: PUT /admin/courses/{cid}/presentation (avatar, voices)
 ```
 
-In the student's browser, the spoken question is fetched as WAV from Kokoro with the course voice. The page derives three mouth weights (open, wide, round) every 10 ms from the audio's energy, spectral balance and zero-crossing rate, and drives a WebGL mouth warp on the portrait or the 3D character's mouth while the audio plays.
+An uploaded picture used as it is needs no GPU: the service claims its job even while a session is live, crops the portrait around the largest face with YuNet and stores it. A redraw runs SDXL image-to-image on the cropped picture under the same conditions as a generation.
+
+## Custom voices
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant UI as Administrator UI
+    participant W as web
+    participant V as voice service
+    participant P as PostgreSQL
+    UI->>W: POST /admin/voices/custom (samples, name, speaker, consent)
+    W->>W: decode, resample to 22,050 Hz, keep voiced speech (at least 10 s)
+    W->>V: POST /embed (voiced speech)
+    V-->>W: speaker embedding (256 values)
+    loop each candidate Kokoro base voice not yet measured
+        W->>W: Kokoro speaks a calibration sentence
+        W->>V: POST /embed
+        W->>P: store in voice_bases
+    end
+    W->>P: insert voice (embedding, closest base per language, consent), samples discarded
+    Note over UI,P: spoken practice in a course with a custom voice
+    W->>W: Kokoro speaks the question in the base voice
+    W->>V: POST /convert (audio, base and speaker embeddings, tau)
+    alt converter available
+        V-->>W: re-voiced audio
+    else unavailable
+        W->>P: metric voice_conversion failed, the base voice is played
+    end
+```
+
+In the student's browser, the spoken question is fetched as WAV from Kokoro with the course voice, converted when the voice is custom. The page derives three mouth weights (open, wide, round) every 10 ms from the audio's energy, spectral balance and zero-crossing rate, and drives a WebGL mouth warp on the portrait or the 3D character's mouth while the audio plays.

@@ -37,6 +37,11 @@ with sync_playwright() as p:
     page.screenshot(path=f"{OUT}/12-admin-course-avatar-voice.png", full_page=True)
     page.get_by_role("tab", name="Avatar studio").click(); page.wait_for_timeout(1500)
     page.screenshot(path=f"{OUT}/13-admin-avatar-studio.png", full_page=True)
+    page.get_by_role("tab", name="Voice studio").click(); page.wait_for_timeout(1500)
+    opened = page.get_by_role("button", name="Open ").first  # an existing custom voice, if the stack has one
+    if opened.count():
+        opened.click(); page.wait_for_timeout(800)
+    page.screenshot(path=f"{OUT}/16-admin-voice-studio.png", full_page=True)
     admin("Computation"); page.screenshot(path=f"{OUT}/14-admin-computation.png", full_page=True)
     ctx.close()
     ctx, page = session("professor", "AIUTO_PROFESSOR_PASSWORD")

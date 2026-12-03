@@ -120,6 +120,27 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+  voice:
+    # Same image as the avatar service, built by ./aiuto bootstrap.
+    image: aiuto-avatar:local
+    pull_policy: never
+    init: true
+    read_only: true
+    restart: unless-stopped
+    gpus: all
+    command: ["python", "-m", "backend.voice_service"]
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=64m
+    security_opt: [no-new-privileges:true]
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes: [./.models:/models:ro]
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
 networks:
   private:
     internal: true

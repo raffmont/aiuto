@@ -6,8 +6,10 @@ import { AvatarPreview, toSpec } from './preview'
 import { Messages, Section, useTask, when } from './ui'
 
 export type LibraryAvatar = {
-  id: number; name: string; style: 'stylized' | 'cartoon' | 'photorealistic'; origin: 'procedural' | 'generated';
-  prompt: string | null; seed: number | null; config: { palette?: string; shape?: string }; mouth: (Mouth & { adjusted?: boolean; score?: number }) | null;
+  id: number; name: string; style: 'stylized' | 'cartoon' | 'photorealistic'; origin: 'procedural' | 'generated' | 'uploaded';
+  prompt: string | null; seed: number | null; config: { palette?: string; shape?: string; redrawn?: boolean };
+  mouth: (Mouth & { adjusted?: boolean; score?: number }) | null;
+  consent: { subject: string | null; confirmed_by: string; confirmed_at: string } | null;
   state: 'pending' | 'ready' | 'failed'; job_id: number | null; created_at: string; has_image: boolean;
   error: string | null; job_state: string | null; course_ids: number[];
 }
@@ -41,6 +43,21 @@ export function AvatarStudio({ library }: { library: Library }) {
       })
       form.reset(); await library.reload(); setSelected(row.id)
       return 'Avatar queued. Generation takes about a minute when the GPU is free and no oral session is live.'
+    })
+  }
+
+  function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const values = new FormData(form)
+    values.set('redraw', values.get('redraw') ? 'true' : 'false')
+    values.set('consent', values.get('consent') ? 'true' : 'false')
+    void task.run(async () => {
+      const row = await api<LibraryAvatar>('/admin/avatars/upload', 'POST', values)
+      form.reset(); await library.reload(); setSelected(row.id)
+      return values.get('redraw') === 'true'
+        ? 'Picture uploaded. Redrawing takes about a minute when the GPU is free and no oral session is live.'
+        : 'Picture uploaded. The portrait is ready in a few seconds.'
     })
   }
 
@@ -87,6 +104,25 @@ export function AvatarStudio({ library }: { library: Library }) {
               <button>Generate avatar</button>
             </fieldset></form>
           </Section>
+          <Section title="Create an avatar from a picture">
+            <p>Upload a front-facing portrait. AIuto crops it around the face and finds the mouth for lip sync. It can also
+              redraw the picture in a style with the local image model. The original picture is deleted once the avatar is ready.</p>
+            <form onSubmit={upload}><fieldset disabled={task.working}>
+              <label>Name<input name="name" required maxLength={80} /></label>
+              <label>Picture<small>JPEG, PNG or WebP, up to 10 MiB, one face looking at the camera with closed lips.</small>
+                <input name="file" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+              <label>Person in the picture (optional)<input name="subject" maxLength={120} placeholder="Prof. Maria Rossi" /></label>
+              <fieldset><legend>Style</legend>{STYLES.map(([id, label], index) => <label key={id} className="check">
+                <input type="radio" name="style" value={id} defaultChecked={index === 0} required /> {label}</label>)}
+              </fieldset>
+              <label className="check"><input type="checkbox" name="redraw" /> Redraw the picture in this style with the image model</label>
+              <label>Description for the redraw (optional)<small>For example “a friendly professor with glasses”. Without it, the picture alone guides the redraw.</small>
+                <textarea name="description" maxLength={300} /></label>
+              <label className="check"><input type="checkbox" name="consent" required /> The person in the picture agreed to be used as an
+                animated avatar in AIuto, or I hold the rights to this picture.</label>
+              <button>Upload picture</button>
+            </fieldset></form>
+          </Section>
           <Section title="Create a stylized character">
             <p>A lightweight 3D character drawn in the browser. It needs no GPU and is ready at once.</p>
             <form onSubmit={procedural}><fieldset disabled={task.working}>
@@ -123,7 +159,7 @@ function AvatarDetail({ avatar, reload, close }: { avatar: LibraryAvatar; reload
     const name = new FormData(event.currentTarget).get('name')
     void task.run(async () => {
       await api('/admin/avatars/' + avatar.id, 'PUT', {
-        name, mouth: avatar.origin === 'generated' && mouth ? { x: mouth.x, y: mouth.y, width: mouth.width, face_height: mouth.face_height } : null,
+        name, mouth: avatar.origin !== 'procedural' && mouth ? { x: mouth.x, y: mouth.y, width: mouth.width, face_height: mouth.face_height } : null,
         palette: avatar.origin === 'procedural' ? palette : null, shape: avatar.origin === 'procedural' ? shape : null,
       })
       await reload()
@@ -133,18 +169,20 @@ function AvatarDetail({ avatar, reload, close }: { avatar: LibraryAvatar; reload
 
   return <Section title={avatar.name} actions={<button className="secondary" onClick={close}>Back to the studio</button>}>
     <Messages error={task.error} notice={task.notice} />
-    <p className="muted">{avatar.style} · {avatar.origin === 'generated' ? 'generated' : 'drawn in the browser'} · created {when(avatar.created_at)}
+    <p className="muted">{avatar.style} · {ORIGINS[avatar.origin === 'uploaded' && avatar.config.redrawn ? 'redrawn' : avatar.origin]} · created {when(avatar.created_at)}
       {avatar.seed !== null && <> · seed <span className="code">{avatar.seed}</span></>}</p>
     {avatar.prompt && <p>“{avatar.prompt}”</p>}
+    {avatar.consent && <p className="muted">Consent confirmed by {avatar.consent.confirmed_by} on {when(avatar.consent.confirmed_at)}
+      {avatar.consent.subject && <> for {avatar.consent.subject}</>}.</p>}
     {avatar.state === 'pending' && <p className="notice" role="status">Waiting for the avatar generator ({avatar.job_state ?? 'queued'}). It runs when no oral session is live and enough GPU memory is free. This page updates by itself.</p>}
     {avatar.state === 'failed' && <>
-      <p className="error">Generation failed{avatar.error ? ': ' + avatar.error : '.'}</p>
+      <p className="error">{avatar.origin === 'uploaded' ? 'Processing' : 'Generation'} failed{avatar.error ? ': ' + avatar.error : '.'}</p>
       <button disabled={task.working} onClick={() => void task.run(async () => {
-        await api(`/admin/avatars/${avatar.id}/retry`, 'POST'); await reload(); return 'Queued again with a new seed.'
-      })}>Retry with a new seed</button>
+        await api(`/admin/avatars/${avatar.id}/retry`, 'POST'); await reload(); return 'Queued again.'
+      })}>{avatar.origin === 'generated' || avatar.config.redrawn ? 'Retry with a new seed' : 'Retry'}</button>
     </>}
     {avatar.state === 'ready' && <div className="studio">
-      {avatar.origin === 'generated' && mouth && <div>
+      {avatar.origin !== 'procedural' && mouth && <div>
         <p id="mouth-help">Click or drag on the portrait to place the centre of the lips. Adjust the width until the corners of the mouth match.</p>
         <div className="calibrate" onPointerDown={place} onPointerMove={place} aria-describedby="mouth-help">
           <img src={`/api/avatars/${avatar.id}/image`} alt={`Portrait of ${avatar.name}`} draggable={false} />
@@ -186,4 +224,5 @@ function AvatarDetail({ avatar, reload, close }: { avatar: LibraryAvatar; reload
   </Section>
 }
 
+const ORIGINS = { generated: 'generated', uploaded: 'uploaded picture', redrawn: 'redrawn from a picture', procedural: 'drawn in the browser' }
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))

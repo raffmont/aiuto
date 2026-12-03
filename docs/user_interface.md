@@ -1,6 +1,6 @@
 # User interface tour
 
-The screenshots show the seeded **synthetic** Computer Architecture course on an isolated verification stack on the reference GPU host. That stack ran PostgreSQL, migration, web with the speech models, maintenance and the avatar generator, but no language model or generation worker, so the Computation page reports those two as not responding and no generated drafts or scored feedback appear. The three generated avatars came from synthetic descriptions of imaginary characters. The drafts titled "Synthetic …" came from uploading `fixtures/mixed.xml`.
+The screenshots show the seeded **synthetic** Computer Architecture course on an isolated verification stack on the reference GPU host. That stack ran PostgreSQL, migration, web with the speech models, maintenance, the avatar generator and the voice converter, but no language model or generation worker, so the Computation page reports those two as not responding and no generated drafts or scored feedback appear. The portrait avatars all derive from one SDXL portrait of an imaginary person: the "uploaded photo" is that portrait uploaded as a picture, and the redrawn ones are made from it. The custom voices were made from speech synthesized with the Kokoro voice `am_onyx`. The drafts titled "Synthetic …" came from uploading `fixtures/mixed.xml`.
 
 To regenerate the images after a UI change, seed an isolated stack and run the capture script. It reads the fixture passwords from a private env file on stdin and does not print them.
 
@@ -32,17 +32,21 @@ Administrators get a top-bar menu with six sections and a dashboard. Each sectio
 
 ![Course avatar and voice selection with a live preview](images/12-admin-course-avatar-voice.png)
 
-**Courses** lists active and, optionally, archived courses. **Details** edits the title, lead professor and additional professors, archives or restores the course, and deletes it permanently only when it has no sources, questions, jobs, sessions or enrolments. **Avatar and voice** chooses the examiner avatar and the English and Italian Kokoro voices students hear in that course. **Play sample** speaks a short question through the selected avatar so the lip sync can be checked. **Workspace** opens the professor view of the course.
+**Courses** lists active and, optionally, archived courses. **Details** edits the title, lead professor and additional professors, archives or restores the course, and deletes it permanently only when it has no sources, questions, jobs, sessions or enrolments. **Avatar and voice** chooses the examiner avatar and the English and Italian voices students hear in that course: a Kokoro voice or a custom voice. **Play sample** speaks a short question through the selected avatar so the lip sync can be checked. **Workspace** opens the professor view of the course.
 
 ![Avatar studio with the avatar library, the generation form and a stylized character](images/13-admin-avatar-studio.png)
 
-The **Avatar studio** tab manages the avatar library. **Generate an avatar** queues a local SDXL job for a photorealistic, cartoon or stylized 3D portrait from a short description of an imaginary character, with an optional seed. A face detector marks the mouth. The administrator can adjust the mouth position and size by dragging or with sliders and preview the result speaking. **Create a stylized character** makes a lightweight 3D character instantly, without the GPU. Avatars in use by a course cannot be deleted. Students see an "AI-generated avatar" label next to generated portraits.
+The **Avatar studio** tab manages the avatar library. **Generate an avatar** queues a local SDXL job for a photorealistic, cartoon or stylized 3D portrait from a short description of an imaginary character, with an optional seed. A face detector marks the mouth. The administrator can adjust the mouth position and size by dragging or with sliders and preview the result speaking. **Create an avatar from a picture** uploads a front-facing portrait, which is cropped around the face in a few seconds, or redrawn in the chosen style on the GPU. The administrator must confirm that the person shown agreed. **Create a stylized character** makes a lightweight 3D character instantly, without the GPU. Avatars in use by a course cannot be deleted. Students see an "AI-generated avatar" label next to generated or redrawn portraits and "Photo animated by AI" next to uploaded pictures.
+
+![Voice studio with a custom voice, its samples and base voices](images/16-admin-voice-studio.png)
+
+The **Voice studio** tab creates custom voices from one or more recordings of a consenting speaker, uploaded or recorded in the browser over HTTPS or localhost while reading a suggested text. The detail view plays English and Italian samples, shows the base voices chosen as closest to the speaker and lets the administrator change them and the converter's variation. A voice in use by a course cannot be deleted.
 
 **Moodle integration** has three tabs. **Import and export** uploads Moodle XML into a course as drafts and downloads each course's active publications, with import and export history. **Synchronization** describes the manual exchange procedure and shows the last transfer per course. **APIs** lists the endpoints that scripts can call.
 
 ![Computation with GPU, services, queue policy, local models and jobs](images/14-admin-computation.png)
 
-**Computation** shows GPU memory, utilisation and temperature from `nvidia-smi`, the processes using it, and heartbeats from the language model, generation worker, avatar generator and speech models. Administrators can pause question and avatar generation, set the avatar steps and image size, release the speech models from memory between sessions, and cancel or reprioritise queued jobs. A list shows which local model files are installed.
+**Computation** shows GPU memory, utilisation and temperature from `nvidia-smi`, the processes using it, and heartbeats from the language model, generation worker, avatar generator, voice converter and speech models. Administrators can pause question and avatar generation, set the avatar steps and image size, release the speech models from memory between sessions, and cancel or reprioritise queued jobs. A list shows which local model files are installed.
 
 **Analytics** has three tabs. **Performance** gives median and 95th-percentile server times for speech synthesis, transcription, answer evaluation and generation, by language and by day. **Usage** shows sessions, active students and answers per day and per course. **Logging** filters the audit log by action prefix, user and course.
 
@@ -76,6 +80,6 @@ Students choose training or simulation, English or Italian, the number of questi
 
 ![Spoken practice with the course's generated avatar speaking and its AI-generated label](images/15-student-spoken-avatar.png)
 
-In spoken practice the course avatar speaks the question in the course voice, moving its mouth with the audio. Generated portraits carry an "AI-generated avatar" label. **Voice only** hides the avatar.
+In spoken practice the course avatar speaks the question in the course voice, moving its mouth with the audio. Generated portraits carry an "AI-generated avatar" label, uploaded pictures "Photo animated by AI", and a custom voice is announced as a synthetic voice modelled on a real person. **Voice only** hides the avatar.
 
 Typed practice uses the same published oral prompts, revision checks and local evaluation as voice practice. When the local model is unavailable, the answer is rejected with HTTP 503 and the question stays open for another attempt.

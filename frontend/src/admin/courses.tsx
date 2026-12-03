@@ -8,6 +8,7 @@ import { Professor } from '../professor'
 import type { Account } from './accounts'
 import { accountLabel } from './accounts'
 import { AvatarStudio } from './avatarStudio'
+import { VoiceStudio } from './voiceStudio'
 import type { LibraryAvatar } from './avatarStudio'
 import { AvatarPreview, VoiceSample, toSpec } from './preview'
 import { Messages, Section, useResource, useTask, when } from './ui'
@@ -29,7 +30,7 @@ export function Courses({ actor, refreshCourses, uploadMiB }: { actor: Actor; re
   const [tab, setTab] = useState<typeof TABS[number]>('Details')
   const [search, setSearch] = useState('')
   const [showArchived, setShowArchived] = useState(false)
-  const [view, setView] = useState<'courses' | 'studio'>('courses')
+  const [view, setView] = useState<'courses' | 'studio' | 'voices'>('courses')
   if (!records || !accounts) return <><Messages error={error} />{!error && <p role="status">Loading courses…</p>}</>
   const professors = accounts.filter(row => row.role === 'professor').sort((a, b) => accountLabel(a).localeCompare(accountLabel(b)))
   const names = new Map(professors.map(row => [row.id, accountLabel(row)]))
@@ -48,9 +49,10 @@ export function Courses({ actor, refreshCourses, uploadMiB }: { actor: Actor; re
     <div className="tabs" role="tablist" aria-label="Course administration">
       <button role="tab" aria-selected={view === 'courses'} aria-current={view === 'courses' ? 'page' : undefined} onClick={() => setView('courses')}>Courses</button>
       <button role="tab" aria-selected={view === 'studio'} aria-current={view === 'studio' ? 'page' : undefined} onClick={() => setView('studio')}>Avatar studio</button>
+      <button role="tab" aria-selected={view === 'voices'} aria-current={view === 'voices' ? 'page' : undefined} onClick={() => setView('voices')}>Voice studio</button>
     </div>
     <Messages error={error || task.error} notice={task.notice} />
-    {view === 'studio' ? <AvatarStudio library={library} /> : <div className="split">
+    {view === 'voices' ? <VoiceStudio /> : view === 'studio' ? <AvatarStudio library={library} /> : <div className="split">
       <Section title="Course list" actions={<button className="secondary" onClick={() => { setSelected(null); setTab('Details') }}>New course</button>}>
         <label>Search courses<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
         <label className="check"><input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} /> Show archived courses</label>
@@ -91,7 +93,8 @@ export function Courses({ actor, refreshCourses, uploadMiB }: { actor: Actor; re
           </>}
         </Section>}
         {course && !course.archived_at && tab === 'Avatar and voice' &&
-          <Presentation key={course.id} course={course} library={library.data ?? []} saved={refresh} openStudio={() => setView('studio')} />}
+          <Presentation key={course.id} course={course} library={library.data ?? []} saved={refresh} openStudio={() => setView('studio')}
+            openVoices={() => setView('voices')} />}
         {course && !course.archived_at && tab === 'Workspace' &&
           <Professor key={course.id} actor={actor} course={course} refreshCourses={refresh} uploadMiB={uploadMiB} />}
       </div>
@@ -134,8 +137,8 @@ function CourseForm({ course, professors, working, save }: {
   </fieldset></form>
 }
 
-function Presentation({ course, library, saved, openStudio }: {
-  course: CourseRecord; library: LibraryAvatar[]; saved: () => Promise<void>; openStudio: () => void;
+function Presentation({ course, library, saved, openStudio, openVoices }: {
+  course: CourseRecord; library: LibraryAvatar[]; saved: () => Promise<void>; openStudio: () => void; openVoices: () => void;
 }) {
   const { data: voices, error } = useResource<Voices>('/admin/voices')
   const task = useTask()
@@ -148,7 +151,7 @@ function Presentation({ course, library, saved, openStudio }: {
   return <Section title="Avatar and voice">
     <Messages error={error || task.error} notice={task.notice} />
     <p>Students see this avatar and hear these voices in spoken practice for <strong>{course.title}</strong>.
-      Generated avatars carry an “AI-generated avatar” label for students.</p>
+      Students are told when the avatar is AI-generated or an animated photo, and when the voice is a custom voice modelled on a real person.</p>
     <div className="presentation">
       <fieldset className="avatar-grid"><legend>Avatar</legend>
         <label className="avatar-choice"><input type="radio" name="avatar" checked={avatarId === null} onChange={() => setAvatarId(null)} />
@@ -168,11 +171,14 @@ function Presentation({ course, library, saved, openStudio }: {
       <VoicePicker label="English voice" language="en" voices={voices.en} value={voiceEn} change={setVoiceEn} />
       <VoicePicker label="Italian voice" language="it" voices={voices.it} value={voiceIt} change={setVoiceIt} />
     </div>}
-    <button disabled={task.working} onClick={() => void task.run(async () => {
-      await api(`/admin/courses/${course.id}/presentation`, 'PUT', { avatar_id: avatarId, voice_en: voiceEn || null, voice_it: voiceIt || null })
-      await saved()
-      return 'Avatar and voices saved for this course.'
-    })}>Save avatar and voices</button>
+    <div className="toolbar">
+      <button disabled={task.working} onClick={() => void task.run(async () => {
+        await api(`/admin/courses/${course.id}/presentation`, 'PUT', { avatar_id: avatarId, voice_en: voiceEn || null, voice_it: voiceIt || null })
+        await saved()
+        return 'Avatar and voices saved for this course.'
+      })}>Save avatar and voices</button>
+      <button className="secondary" onClick={openVoices}>Create voices from speech samples</button>
+    </div>
   </Section>
 }
 

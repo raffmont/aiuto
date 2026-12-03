@@ -33,6 +33,7 @@ export function Student({ course }: { course: Course }) {
   const localUrl = useRef('')
   const visemes = useRef<Viseme[]>([])
   const [presentation, setPresentation] = useState<AvatarSpec | null>(null)
+  const [customVoice, setCustomVoice] = useState<{ en: boolean; it: boolean }>({ en: false, it: false })
   const starting = useRef(false)
 
   function update(value: Exam | null) { current.current = value; setExam(value) }
@@ -75,8 +76,9 @@ export function Student({ course }: { course: Course }) {
     void api<Exam | null>('/exams/active').then(value => {
       if (alive && !restore.aborted && value?.course_id === course.id) update(value)
     }).catch(e => { if (alive && !restore.aborted) setError(e.message) })
-    void api<{ avatar: AvatarSpec | null }>('/courses/' + course.id + '/presentation')
-      .then(value => { if (alive) setPresentation(value.avatar) }).catch(() => { if (alive) setPresentation(null) })
+    void api<{ avatar: AvatarSpec | null; custom_voice?: { en: boolean; it: boolean } }>('/courses/' + course.id + '/presentation')
+      .then(value => { if (alive) { setPresentation(value.avatar); setCustomVoice(value.custom_voice ?? { en: false, it: false }) } })
+      .catch(() => { if (alive) setPresentation(null) })
     void api<{ transcript_days: number }>('/exams/policy').then(value => { if (alive) setDays(value.transcript_days) }).catch(e => { if (alive) setError(e.message) })
     return () => { alive = false; cancel(); release() }
   }, [course.id])
@@ -331,8 +333,9 @@ export function Student({ course }: { course: Course }) {
         {exam.input_mode === 'voice' && avatar && !final(exam.state) && <>
           <Avatar spec={presentation} activity={activity} size={presentation?.generated ? 180 : 130}
             viseme={() => visemeAt(visemes.current, audio.current?.currentTime || 0)} />
-          {presentation?.generated && <p className="muted ai-label">{it ? 'Avatar generato con IA' : 'AI-generated avatar'}</p>}
         </>}
+        {exam.input_mode === 'voice' && !final(exam.state) && <AiLabel avatar={avatar ? presentation?.label : null}
+          voice={customVoice[exam.language === 'it' ? 'it' : 'en']} it={it} />}
         <p className="state" role="status">{final(exam.state) ? (exam.state === 'finished' ? (it ? 'Sessione conclusa' : 'Session finished') : (it ? 'Sessione interrotta' : 'Session stopped')) : stateLabel}</p>
         <h2 ref={questionHeading} tabIndex={-1}>{exam.question || (it ? 'Riepilogo' : 'Session summary')}</h2>
         {activity === 'speaking' && <button className="secondary" onClick={toggleAudio}>
@@ -371,4 +374,16 @@ export function Student({ course }: { course: Course }) {
       </section>}
     </>}
   </>
+}
+
+/** Tells students which parts of the examiner are synthetic: a generated or animated portrait, a custom voice. */
+function AiLabel({ avatar, voice, it }: { avatar: AvatarSpec['label']; voice: boolean; it: boolean }) {
+  const parts = [
+    avatar === 'generated' && (it ? 'Avatar generato con IA' : 'AI-generated avatar'),
+    avatar === 'animated' && (it ? 'Foto animata con IA' : 'Photo animated by AI'),
+    voice && (it ? 'voce sintetica modellata su una persona reale' : 'synthetic voice modelled on a real person'),
+  ].filter(Boolean) as string[]
+  if (!parts.length) return null
+  const text = parts.join(' · ')
+  return <p className="muted ai-label">{text.charAt(0).toUpperCase() + text.slice(1)}</p>
 }

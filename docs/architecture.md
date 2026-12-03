@@ -15,6 +15,7 @@ flowchart LR
       migrate["migrate<br/>SQL migrations (one-shot)"]
       llm["llm<br/>llama.cpp, Qwen3-8B (GPU)"]
       avatar["avatar<br/>SDXL base 1.0, YuNet (GPU)"]
+      voice["voice<br/>OpenVoice V2 converter (GPU)"]
       db[("db<br/>PostgreSQL 17<br/>named volume")]
     end
     models[/".models (read-only)"/]
@@ -29,10 +30,12 @@ flowchart LR
   migrate --> db
   avatar -- "avatar jobs, portraits, heartbeat" --> db
   web -- "evaluate" --> llm
+  web -- "custom voices" --> voice
   worker -- "generate, verify" --> llm
   models -.-> llm
   models -.-> web
   models -.-> avatar
+  models -.-> voice
   web -- "imports network: URL import (public IPs only)" --> internet
   web -- "imports network: OIDC code exchange" --> idp
   web -- "imports network: outbox delivery" --> smtp
@@ -130,11 +133,13 @@ The worker and the avatar service record heartbeats in `service_status`. The web
 
 ## Avatars and lip sync
 
-Each course can present a different examiner avatar and voices. Stylized 3D characters are procedural: the browser draws them with three.js from a palette and head shape. Generated avatars are portraits made by the `avatar` service with SDXL base 1.0 and the madebyollin fp16 VAE, from fixed style templates (photorealistic, cartoon, stylized 3D) and a short description of an imaginary character. The description is reduced to letters, digits and basic punctuation, so it cannot add prompt weights or sections, and a fixed negative prompt asks for a closed, neutral mouth. The YuNet face detector then locates the face, eyes and mouth. Administrators can correct the mouth position and size.
+Each course can present a different examiner avatar and voices. Stylized 3D characters are procedural: the browser draws them with three.js from a palette and head shape. Generated avatars are portraits made by the `avatar` service with SDXL base 1.0 and the madebyollin fp16 VAE, from fixed style templates (photorealistic, cartoon, stylized 3D) and a short description of an imaginary character. The description is reduced to letters, digits and basic punctuation, so it cannot add prompt weights or sections, and a fixed negative prompt asks for a closed, neutral mouth. The YuNet face detector then locates the face, eyes and mouth. Administrators can correct the mouth position and size. Uploaded pictures follow the same path: the service decodes them with Pillow under a 40-megapixel limit, applies the EXIF orientation, crops a square portrait around the largest detected face on the CPU and, if asked, redraws it with SDXL image-to-image sharing the loaded pipeline. A consent record is required and stored with the avatar, and the uploaded picture is deleted once the avatar is ready.
 
-The avatar service is a separate container with its own pinned Python environment (PyTorch, diffusers). It shares the GPU with the language model and the speech models, so a job starts only when no oral session is live, the queue is not paused and at least 7,000 MiB of GPU memory are free. It checks every two denoising steps and requeues the job if a session goes live or the job is canceled. It runs the model with CPU offload and VAE tiling and unloads it after five idle minutes.
+The avatar service is a separate container with its own pinned Python environment (PyTorch, diffusers). It shares the GPU with the language model and the speech models, so a job starts only when no oral session is live, the queue is not paused and at least 7,000 MiB of GPU memory are free. It checks every two denoising steps and requeues the job if a session goes live or the job is canceled. It runs the model with CPU offload and VAE tiling and unloads it after five idle minutes. Cropping an uploaded picture needs no GPU and is claimed at any time, also during a live session.
 
-Lip sync runs in the browser and needs no extra model. The spoken question arrives as a WAV from Kokoro in the course voice. The page decodes it and computes three mouth weights every 10 ms: openness from the signal energy, width from high-band energy and zero-crossing rate, and roundness from low-band energy. The weights are smoothed and applied 30 ms ahead of the audio clock. On a portrait, a WebGL fragment shader warps the mouth region (jaw drop, upper-lip lift, mouth interior and teeth, width) and adds blinking. On a 3D character, the mouth mesh is scaled. Without WebGL 2, a simple animated face is shown. Students see an "AI-generated avatar" label next to generated portraits, and the portrait image is served only to members of a course that uses it.
+Custom voices use the OpenVoice V2 tone colour converter in the `voice` service, a small HTTP service on the private network that runs from the avatar image and keeps the 131 MB converter loaded on the GPU. Its network code is copied from OpenVoice (MIT) into `backend/openvoice/`, with relative imports as the only change; the watermarking and text front end of OpenVoice are not used. When a custom voice is created, the web service decodes and trims the samples and the converter's reference encoder averages a 256-value speaker embedding over 10-second pieces; only the embedding is stored. The Kokoro base voices are measured once from a calibration sentence (`voice_bases`), and the closest one per language becomes the custom voice's base. For each spoken question, Kokoro speaks in the base voice, the web service resamples it to 22,050 Hz and the converter maps it from the base voice's embedding to the speaker's. If the converter fails, the base voice is played and the failure is recorded.
+
+Lip sync runs in the browser and needs no extra model. The spoken question arrives as a WAV from Kokoro in the course voice. The page decodes it and computes three mouth weights every 10 ms: openness from the signal energy, width from high-band energy and zero-crossing rate, and roundness from low-band energy. The weights are smoothed and applied 30 ms ahead of the audio clock. On a portrait, a WebGL fragment shader warps the mouth region (jaw drop, upper-lip lift, mouth interior and teeth, width) and adds blinking. On a 3D character, the mouth mesh is scaled. Without WebGL 2, a simple animated face is shown. Students see an "AI-generated avatar" label next to generated or redrawn portraits, "Photo animated by AI" next to uploaded pictures and a note when the voice is a custom voice. The portrait image is served only to members of a course that uses it.
 
 ## Institutional sign-in and privacy
 
@@ -177,6 +182,7 @@ erDiagram
   courses ||--o| fixture_seeds : "synthetic seed"
   avatars |o--o{ courses : "presents"
   jobs |o--o| avatars : "generates"
+  accounts |o--o{ voices : "created_by"
   accounts ||--o{ account_tokens : "reset, invite"
 
   accounts {
@@ -200,10 +206,19 @@ erDiagram
   avatars {
     bigint id PK
     text style
-    text origin "procedural, generated"
+    text origin "procedural, generated, uploaded"
     bytea image
     jsonb mouth
+    jsonb consent
     text state "pending, ready, failed"
+  }
+  voices {
+    bigint id PK
+    text name
+    real_array embedding
+    text base_en
+    text base_it
+    jsonb consent
   }
   sources {
     bigint id PK

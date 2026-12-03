@@ -27,15 +27,16 @@ flowchart LR
     web --> llm["llama.cpp<br/>Qwen3-8B"]
     worker["worker: question generation"] --> db
     worker --> llm
-    avatar["avatar: SDXL portraits"] --> db
+    avatar["avatar: SDXL portraits,<br/>uploaded pictures"] --> db
+    web --> voice["voice: OpenVoice V2<br/>custom voices"]
     maintenance["maintenance: retention"] --> db
 ```
 
-All inference runs locally on the GPU host, including avatar generation. Only `web` publishes a port, on loopback unless `AIUTO_BIND` says otherwise. See [diagrams and schemas](docs/diagrams.md) for the network topology, data model, question lifecycle and practice-session state machine.
+All inference runs locally on the GPU host, including avatar generation and voice conversion. Only `web` publishes a port, on loopback unless `AIUTO_BIND` says otherwise. See [diagrams and schemas](docs/diagrams.md) for the network topology, data model, question lifecycle and practice-session state machine.
 
 ## Start with Docker Compose
 
-Install Docker Engine with Compose, a CUDA-capable NVIDIA driver and NVIDIA Container Toolkit, Python 3, and curl. Allow about 15 GB of disk space for model weights (about 7.1 GB of it for the avatar generator) plus container images. Bootstrap requires package registries and model setup requires the published artifact hosts. The running model engines use local files.
+Install Docker Engine with Compose, a CUDA-capable NVIDIA driver and NVIDIA Container Toolkit, Python 3, and curl. Allow about 15 GB of disk space for model weights (about 7.1 GB of it for the avatar generator and 131 MB for the voice converter) plus container images. Bootstrap requires package registries and model setup requires the published artifact hosts. The running model engines use local files.
 
 ~~~sh
 ./aiuto doctor
@@ -76,14 +77,14 @@ Administrators sign in to a dashboard with the main figures on one page, and a t
 
 - **Settings**: theme, site name, tagline and logo; password and institutional sign-in; SMTP email for password reset, account invitations and staff notifications.
 - **Accounts**: create, edit, deactivate and invite users, set roles and passwords, and link students and professors to courses. Accounts with history are deactivated rather than deleted.
-- **Courses**: create, edit, archive, restore and, when unused, delete courses; assign the lead and additional professors; choose each course's avatar and English and Italian voices; and create avatars in the **Avatar studio**.
+- **Courses**: create, edit, archive, restore and, when unused, delete courses; assign the lead and additional professors; choose each course's avatar and English and Italian voices; create avatars in the **Avatar studio** and custom voices in the **Voice studio**.
 - **Moodle integration**: Moodle XML import and export with history, the synchronization procedure and the exchange APIs.
 - **Computation**: GPU telemetry, service health, local model files, the job queue and its policy.
 - **Analytics**: performance (operation timings), usage and the audit log.
 
 The [user interface tour](docs/user_interface.md#administrator) describes each section. Deactivation revokes sign-in sessions and removes additional teaching assignments. Assign a new lead professor before deactivating a lead or changing their role. Archiving hides a course from routine access and preserves its sources, question versions, publications, audit records and practice history.
 
-Course avatars can be stylized 3D characters drawn in the browser, or cartoon, stylized or photorealistic portraits generated locally with SDXL base 1.0 by the `avatar` service. The browser animates the mouth from the spoken audio. See [configuration](docs/configuration.md#avatars-and-voices) and [architecture](docs/architecture.md#avatars-and-lip-sync).
+Course avatars can be stylized 3D characters drawn in the browser, cartoon, stylized or photorealistic portraits generated locally with SDXL base 1.0 by the `avatar` service, or uploaded pictures, which the service crops around the face or redraws in a style. Course voices can be Kokoro voices or custom voices made from speech samples of a consenting speaker: the `voice` service applies the speaker's timbre to Kokoro's speech with the OpenVoice V2 tone colour converter. The browser animates the mouth from the spoken audio. See [configuration](docs/configuration.md#avatars-and-voices) and [architecture](docs/architecture.md#avatars-and-lip-sync).
 
 Teaching-material uploads accept PDF, plain text, Markdown, HTML, and Moodle XML files up to 50 MiB. PDFs need readable text and may contain up to 600 pages and 1,500,000 extracted characters. The extracted-text limit for HTML, plain text, and Markdown is 600,000 characters. Public HTML fetched by URL has an 8 MiB limit. If using a reverse proxy, allow a request body of at least 51 MiB for the teaching-material upload route to accommodate multipart overhead.
 
@@ -127,7 +128,7 @@ Before using real student data, the institution must review processing purposes 
 
 ~~~sh
 ./aiuto status
-docker compose logs --tail=100 web worker avatar llm db
+docker compose logs --tail=100 web worker avatar voice llm db
 ./aiuto migrate
 ./aiuto benchmark --turns 1
 ./aiuto stop

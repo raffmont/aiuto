@@ -12,6 +12,7 @@ export type Services = {
   llm: { healthy: boolean; detail: string };
   heartbeats: { name: string; details: Record<string, unknown>; updated_at: string; alive: boolean }[];
   speech_loaded: { recognition: boolean; synthesis: boolean };
+  converter?: { healthy: boolean; installed: boolean | null; loaded: boolean; device: string | null };
 }
 type Job = { id: number; kind: string; state: string; priority: number; error: string | null; updated_at: string;
   course: string | null; username: string; completed: number; total: number }
@@ -41,6 +42,9 @@ export function ServiceList({ services }: { services: Services }) {
       return <li key={name}><span>{SERVICE_LABELS[name]}{row && <small>Last report {when(row.updated_at)}</small>}</span>
         {status(row?.alive, text, waiting)}</li>
     })}
+    {services.converter && <li><span>Voice converter (custom voices){services.converter.device && <small>{services.converter.device === 'cuda' ? 'GPU' : 'CPU'}</small>}</span>
+      {status(services.converter.healthy, services.converter.installed === false ? 'Model not installed' : services.converter.loaded ? 'Ready' : 'Running',
+        services.converter.installed === false)}</li>}
     <li><span>Speech models in the web service</span>
       <span className="badge">{[services.speech_loaded.recognition && 'recognition', services.speech_loaded.synthesis && 'synthesis']
         .filter(Boolean).join(' + ') || 'not loaded'}</span></li>

@@ -2,8 +2,8 @@
 
 Signs in as the fixture student, starts a spoken training session with a fake microphone, and samples the avatar
 canvas on every animation frame while the question is spoken and after it ends. It reports how often the mouth
-region changes in each phase, whether the "AI-generated avatar" label is shown for generated portraits, and the
-status of the speech request. The session is stopped at the end. Run against an isolated, model-enabled stack:
+region changes in each phase, the AI label shown to the student (generated or animated portrait, custom voice), and
+the status of the speech request. The session is stopped at the end. Run against an isolated, model-enabled stack:
 
     AIUTO_BROWSER_URL=http://localhost:PORT python3 tests/browser_lipsync.py [en|it] < "$AIUTO_ENV_FILE"
 
@@ -111,16 +111,17 @@ async def main():
             # The 3D character draws its canvas once three.js has loaded; sample only after that.
             await page.wait_for_selector(".avatar canvas.avatar-canvas.visible", timeout=10000)
             frames = await page.evaluate(SAMPLER, [avatar.get("mouth"), 12])
-            label = await page.get_by_text("AI-generated avatar" if language == "en" else "Avatar generato con IA").count()
+            label = await page.locator(".ai-label").all_text_contents()
             if os.getenv("AIUTO_LIPSYNC_SHOT"):
                 await page.screenshot(path=os.environ["AIUTO_LIPSYNC_SHOT"])
         finally:
             await stop_active(page)
             await browser.close()
     print(json.dumps({"data": "synthetic seed course, fake microphone", "language": language,
-                      "avatar": {"name": avatar.get("name"), "style": avatar.get("style"), "generated": avatar.get("generated")},
+                      "avatar": {"name": avatar.get("name"), "style": avatar.get("style"), "origin": avatar.get("origin"),
+                                 "label": avatar.get("label")},
                       "voices": {"en": presentation.get("voice_en"), "it": presentation.get("voice_it")},
-                      "speech_status": speech, "ai_label_shown": bool(label), **summarize(frames)}))
+                      "speech_status": speech, "ai_label": label, **summarize(frames)}))
 
 
 asyncio.run(main())

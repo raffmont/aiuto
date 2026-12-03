@@ -11,6 +11,8 @@
 | Stable Diffusion XL base 1.0 (revision 462165984030d82259a11f4367a4eed129e94a7b) | CreativeML Open RAIL++-M, [model card and license](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0). The license's use restrictions (Attachment A) apply to the deployment and to generated images, and must be passed on if the model is redistributed |
 | SDXL VAE fp16 fix (revision 207b116dae70ace3637169f1ddd2434b91b3a8cd) | MIT, [madebyollin/sdxl-vae-fp16-fix](https://huggingface.co/madebyollin/sdxl-vae-fp16-fix) |
 | YuNet face detector 2023mar (revision 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310) | MIT, [OpenCV model repository](https://huggingface.co/opencv/face_detection_yunet) |
+| OpenVoice V2 tone colour converter checkpoint (revision f36e7edfe1684461a8343844af60babc2efbb727) | MIT, [myshell-ai/OpenVoiceV2](https://huggingface.co/myshell-ai/OpenVoiceV2) |
+| OpenVoice converter network code in `backend/openvoice/` (commit 74a1d147b17a8c3092dd5430504bd83ef6c7eb23) | MIT, Copyright 2024 MyShell.ai, [upstream](https://github.com/myshell-ai/OpenVoice); the licence text is in `backend/openvoice/LICENSE` |
 | PyTorch 2.15, diffusers 0.43, transformers 5.25, accelerate, safetensors | BSD-3-Clause (PyTorch) and Apache-2.0, per upstream distribution metadata; pinned in `avatar/requirements.lock` |
 | OpenCV (opencv-python-headless 5.1) and Pillow | Apache-2.0 and MIT-CMU (HPND), respectively |
 | espeak-ng | GPL-3.0-or-later, [upstream](https://github.com/espeak-ng/espeak-ng) |

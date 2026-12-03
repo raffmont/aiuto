@@ -18,6 +18,7 @@ from . import moodle
 from .administration import router as administration
 from .admin_console import router as admin_console
 from .avatars import router as avatars
+from .voice_studio import router as voice_studio
 from .mail import router as mail, start_sender
 from .bank import insert_version, router as bank_router
 from .auth import (
@@ -34,7 +35,7 @@ from .sso import router as sso
 
 app = FastAPI(title="AIuto", docs_url=None, redoc_url=None, openapi_url=None)
 validate_environment()  # Fail early on an invalid deployment configuration.
-for router in (administration, admin_console, avatars, exams, mail, privacy, site_config, sso):
+for router in (administration, admin_console, avatars, voice_studio, exams, mail, privacy, site_config, sso):
     app.include_router(router)
 
 

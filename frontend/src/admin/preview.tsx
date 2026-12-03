@@ -6,8 +6,10 @@ import type { LibraryAvatar } from './avatarStudio'
 import { Messages, useTask } from './ui'
 
 export function toSpec(row: LibraryAvatar): AvatarSpec {
+  const portrait = row.origin !== 'procedural'
   return { id: row.id, name: row.name, style: row.style, origin: row.origin, config: row.config, mouth: row.mouth,
-    image: row.origin === 'generated' && row.has_image ? `/api/avatars/${row.id}/image` : null, generated: row.origin === 'generated' }
+    image: portrait && row.has_image ? `/api/avatars/${row.id}/image` : null, generated: portrait,
+    label: row.origin === 'generated' || row.config.redrawn ? 'generated' : portrait ? 'animated' : null }
 }
 
 /** Play a short sample in the chosen voice. */

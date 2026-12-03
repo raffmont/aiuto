@@ -1,10 +1,12 @@
-"""Avatar library, local avatar generation requests, and per-course avatar and voice choices."""
+"""Avatar library, local avatar generation requests, avatars from uploaded pictures, and per-course avatar and
+voice choices."""
 import re
 import secrets
 import time
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from psycopg.types.json import Jsonb
 from pydantic import Field, StringConstraints
@@ -22,8 +24,15 @@ Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length
 Style = Literal["stylized", "cartoon", "photorealistic"]
 PALETTES = ("teal", "blue", "amber", "violet", "slate")
 SHAPES = ("round", "square")
-AVATAR_FIELDS = """a.id,a.name,a.style,a.origin,a.prompt,a.seed,a.config,a.mouth,a.state,a.job_id,a.created_at,
+AVATAR_FIELDS = """a.id,a.name,a.style,a.origin,a.prompt,a.seed,a.config,a.mouth,a.state,a.job_id,a.created_at,a.consent,
     a.image IS NOT NULL AS has_image, j.error, j.state AS job_state"""
+PICTURE_LIMIT = 10 * 1024 * 1024
+PICTURE_TYPES = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpeg"}
+# Image-to-image strength when an uploaded picture is redrawn: low keeps a photograph close to the original.
+RESTYLE_STRENGTH = {"photorealistic": 0.35, "cartoon": 0.7, "stylized": 0.7}
+PERSON = "the person in the picture"
+CONSENT_STATEMENT = ("The administrator confirmed that the person shown or heard agreed to this use in AIuto, or that "
+                     "the administrator holds the rights to it.")
 
 PROMPTS = {
     "photorealistic": ("professional studio headshot photograph of {description}, friendly university tutor, "
@@ -125,6 +134,54 @@ def request_generation(data: Generation, actor: Actor):
         return get_avatar(conn, row["id"])
 
 
+def consent_record(actor, subject):
+    return {"statement": CONSENT_STATEMENT, "subject": subject, "confirmed_by": actor["username"],
+            "confirmed_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+def picture_kind(data):
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return next((kind for magic, kind in PICTURE_TYPES.items() if data.startswith(magic)), None)
+
+
+@router.post("/admin/avatars/upload")
+def upload_avatar(actor: Actor, file: UploadFile = File(...), name: Name = Form(...), style: Style = Form("photorealistic"),
+                  redraw: bool = Form(False), description: str = Form("", max_length=300),
+                  subject: str = Form("", max_length=120), consent: bool = Form(False)):
+    """Avatar from an uploaded portrait. The avatar service crops it around the face, or redraws it in the style."""
+    require(actor, "administrator")
+    if not consent:
+        raise HTTPException(422, "Confirm that the person in the picture agreed to be used as an avatar")
+    if file.size is not None and file.size > PICTURE_LIMIT:
+        raise HTTPException(413, "Upload a picture of up to 10 MiB")
+    data = file.file.read(PICTURE_LIMIT + 1)
+    if not data or len(data) > PICTURE_LIMIT:
+        raise HTTPException(413, "Upload a picture of up to 10 MiB")
+    if picture_kind(data) is None:
+        raise HTTPException(422, "Upload a JPEG, PNG or WebP picture")
+    seed = secrets.randbelow(2**31)
+    payload = {"mode": "upload", "restyle": redraw, "seed": seed}
+    prompt = None
+    if redraw:
+        prompt = clean_description(description) or PERSON
+        payload.update(prompt=PROMPTS[style].format(description=prompt), negative=NEGATIVE,
+                       strength=RESTYLE_STRENGTH[style])
+    with db() as conn:
+        computation = effective(conn)["computation"]
+        payload.update(steps=computation["avatar_steps"], size=computation["avatar_size"])
+        job = conn.execute("""INSERT INTO jobs(kind,course_id,actor,priority,payload) VALUES ('avatar',NULL,%s,-1,%s)
+                              RETURNING id""", (actor["id"], Jsonb(payload))).fetchone()
+        row = conn.execute("""INSERT INTO avatars(name,style,origin,prompt,seed,config,state,job_id,source,consent,created_by)
+                              VALUES (%s,%s,'uploaded',%s,%s,%s,'pending',%s,%s,%s,%s) RETURNING id""",
+                           (name, style, prompt, seed if redraw else None, Jsonb({"redrawn": redraw}), job["id"], data,
+                            Jsonb(consent_record(actor, subject.strip() or None)), actor["id"])).fetchone()
+        conn.execute("UPDATE jobs SET payload=payload||%s WHERE id=%s", (Jsonb({"avatar_id": row["id"]}), job["id"]))
+        audit(conn, actor["id"], None, "avatar.upload_queued", avatar=row["id"], job=job["id"], style=style,
+              redraw=redraw, bytes=len(data))
+        return get_avatar(conn, row["id"])
+
+
 @router.put("/admin/avatars/{aid}")
 def update_avatar(aid: int, data: AvatarUpdate, actor: Actor):
     require(actor, "administrator")
@@ -133,8 +190,8 @@ def update_avatar(aid: int, data: AvatarUpdate, actor: Actor):
         mouth = row["mouth"]
         config = dict(row["config"])
         if data.mouth is not None:
-            if row["origin"] != "generated" or row["state"] != "ready":
-                raise HTTPException(409, "Only ready generated avatars have a mouth position")
+            if row["origin"] not in ("generated", "uploaded") or row["state"] != "ready":
+                raise HTTPException(409, "Only ready portrait avatars have a mouth position")
             mouth = dict(mouth or {}, **data.mouth.model_dump(), adjusted=True)
         if row["origin"] == "procedural":
             config.update({key: value for key, value in (("palette", data.palette), ("shape", data.shape)) if value})
@@ -149,16 +206,17 @@ def retry_generation(aid: int, actor: Actor):
     require(actor, "administrator")
     with db() as conn:
         row = get_avatar(conn, aid, lock=True)
-        if row["origin"] != "generated" or row["state"] != "failed":
-            raise HTTPException(409, "Only failed generated avatars can be retried")
+        if row["origin"] not in ("generated", "uploaded") or row["state"] != "failed":
+            raise HTTPException(409, "Only failed portrait avatars can be retried")
         old = conn.execute("SELECT payload FROM jobs WHERE id=%s", (row["job_id"],)).fetchone()
-        if not old:
+        has_source = conn.execute("SELECT source IS NOT NULL AS kept FROM avatars WHERE id=%s", (aid,)).fetchone()["kept"]
+        if not old or row["origin"] == "uploaded" and not has_source:
             raise HTTPException(409, "The original request is no longer available. Create a new avatar.")
         payload = dict(old["payload"], seed=secrets.randbelow(2**31))
         job = conn.execute("""INSERT INTO jobs(kind,course_id,actor,priority,payload) VALUES ('avatar',NULL,%s,-1,%s)
                               RETURNING id""", (actor["id"], Jsonb(payload))).fetchone()
         conn.execute("UPDATE avatars SET state='pending',job_id=%s,seed=%s WHERE id=%s",
-                     (job["id"], payload["seed"], aid))
+                     (job["id"], payload["seed"] if row["origin"] == "generated" or payload.get("restyle") else None, aid))
         audit(conn, actor["id"], None, "avatar.generation_queued", avatar=aid, job=job["id"], retry=True)
         return get_avatar(conn, aid)
 
@@ -195,15 +253,25 @@ def avatar_image(aid: int, actor: Actor):
     return Response(bytes(row["image"]), media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"})
 
 
+def avatar_label(origin, config):
+    """What students are told about a portrait: drawn by the image model, or a real picture animated by AIuto."""
+    if origin == "generated" or origin == "uploaded" and (config or {}).get("redrawn"):
+        return "generated"
+    return "animated" if origin == "uploaded" else None
+
+
 def presentation_view(conn, course):
     avatar = None
     if course["avatar_id"]:
         avatar = conn.execute("""SELECT id,name,style,origin,config,mouth FROM avatars
                                  WHERE id=%s AND state='ready'""", (course["avatar_id"],)).fetchone()
     if avatar:
-        avatar = dict(avatar, image=f"/api/avatars/{avatar['id']}/image" if avatar["origin"] == "generated" else None,
-                      generated=avatar["origin"] == "generated")
-    return {"avatar": avatar, "voice_en": course["voice_en"], "voice_it": course["voice_it"]}
+        portrait = avatar["origin"] in ("generated", "uploaded")
+        label = avatar_label(avatar["origin"], avatar["config"])
+        avatar = dict(avatar, image=f"/api/avatars/{avatar['id']}/image" if portrait else None,
+                      generated=portrait, label=label)
+    custom = {language: voice.custom_id(course[f"voice_{language}"]) is not None for language in ("en", "it")}
+    return {"avatar": avatar, "voice_en": course["voice_en"], "voice_it": course["voice_it"], "custom_voice": custom}
 
 
 @router.get("/courses/{cid}/presentation")
@@ -218,7 +286,11 @@ class Presentation(Input):
     voice_it: str | None = Field(default=None, max_length=40)
 
 
-def checked_voice(name, language):
+def checked_voice(name, language, conn=None):
+    """True for the course default, an installed Kokoro voice of the language, or (with a connection) an existing
+    custom voice, which serves both languages. A custom voice row is locked against deletion until commit."""
+    if voice.custom_id(name) is not None:
+        return bool(conn and conn.execute("SELECT 1 FROM voices WHERE id=%s FOR SHARE", (voice.custom_id(name),)).fetchone())
     try:
         return voice.valid_voice(name, language)
     except voice.VoicesUnavailable:
@@ -231,10 +303,10 @@ VOICES_MISSING = "Local speech synthesis unavailable: the voice pack is not inst
 @router.put("/admin/courses/{cid}/presentation")
 def set_presentation(cid: int, data: Presentation, actor: Actor):
     require(actor, "administrator")
-    for language, name in (("en", data.voice_en), ("it", data.voice_it)):
-        if not checked_voice(name, language):
-            raise HTTPException(422, f"Choose an installed {'Italian' if language == 'it' else 'English'} voice")
     with db() as conn:
+        for language, name in (("en", data.voice_en), ("it", data.voice_it)):
+            if not checked_voice(name, language, conn):
+                raise HTTPException(422, f"Choose an installed {'Italian' if language == 'it' else 'English'} voice")
         course_access(conn, actor, cid, write=True)
         if data.avatar_id is not None and not conn.execute(
                 "SELECT 1 FROM avatars WHERE id=%s AND state='ready' FOR SHARE", (data.avatar_id,)).fetchone():
@@ -249,8 +321,20 @@ def set_presentation(cid: int, data: Presentation, actor: Actor):
 
 @router.get("/admin/voices")
 def list_voices(actor: Actor):
+    """Kokoro voices per language, plus custom voices, which can be chosen for either language."""
     require(actor, "administrator")
-    return voice.voices()
+    result = voice.voices()
+    with db() as conn:
+        custom = conn.execute("""SELECT v.id,v.name,v.base_en,v.base_it,v.tau,v.speech_seconds,v.consent,v.created_at,
+            ARRAY(SELECT c.id FROM courses c WHERE c.archived_at IS NULL
+                  AND (c.voice_en='custom:'||v.id OR c.voice_it='custom:'||v.id) ORDER BY c.id) AS course_ids
+            FROM voices v ORDER BY v.id""").fetchall()
+    result["custom"] = custom
+    if result["available"]:
+        for language in ("en", "it"):
+            result[language] += [{"id": f"custom:{row['id']}", "label": f"{row['name']} · custom voice", "default": False,
+                                  "custom": True} for row in custom]
+    return result
 
 
 SAMPLES = {"en": "Hello. Let's begin. Can you explain what a register is used for?",
@@ -265,11 +349,17 @@ class Preview(Input):
 @router.post("/admin/voices/preview")
 def preview_voice(data: Preview, actor: Actor):
     require(actor, "administrator")
-    if not checked_voice(data.voice, data.language):
-        raise HTTPException(422, "Choose an installed voice")
+    with db() as conn:
+        if not checked_voice(data.voice, data.language, conn):
+            raise HTTPException(422, "Choose an installed voice")
+        name, custom = voice.resolve(conn, data.voice, data.language)
     started = time.perf_counter()
     try:
-        audio = voice.synthesize(SAMPLES[data.language], data.language, data.voice)
+        if custom and "unavailable" in custom:
+            raise voice.ConverterUnavailable(custom["unavailable"])
+        audio = voice.synthesize(SAMPLES[data.language], data.language, name, custom)
+    except voice.ConverterUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(503, "Local speech synthesis unavailable. Run ./aiuto models and restart the stack.") from exc
     with db() as conn:

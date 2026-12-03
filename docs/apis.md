@@ -41,11 +41,14 @@ These routes require the administrator role.
 | `POST /api/admin/computation/speech/release` | Unload the speech models from the web process when no spoken session is live |
 | `GET /api/admin/analytics/performance?days=`, `GET /api/admin/analytics/usage?days=`, `GET /api/admin/analytics/logs` | Operation timings, usage per day and course, and the audit log filtered by `action`, `username` and `course` |
 | `GET /api/admin/avatars`, `POST /api/admin/avatars/procedural`, `POST /api/admin/avatars/generate` | Avatar library, create a stylized character, or queue an SDXL portrait with `name`, `style` (`photorealistic`, `cartoon` or `stylized`), `description` and optional `seed` |
-| `PUT /api/admin/avatars/{aid}`, `POST /api/admin/avatars/{aid}/retry`, `DELETE /api/admin/avatars/{aid}` | Rename, recalibrate the mouth or change a character's colours; retry a failed generation; delete an unused avatar |
-| `GET /api/admin/voices`, `POST /api/admin/voices/preview` | Installed Kokoro voices per course language, and a WAV sample of `voice` in `language` |
-| `PUT /api/admin/courses/{cid}/presentation` | Set a course's `avatar_id`, `voice_en` and `voice_it` |
+| `POST /api/admin/avatars/upload` | Multipart: `file` (JPEG, PNG or WebP, up to 10 MiB), `name`, `style`, `redraw` (redraw with SDXL in the style), optional `description` and `subject`, and `consent=true`. Queues an avatar job and returns the pending avatar |
+| `PUT /api/admin/avatars/{aid}`, `POST /api/admin/avatars/{aid}/retry`, `DELETE /api/admin/avatars/{aid}` | Rename, recalibrate the mouth of a portrait or change a character's colours; retry a failed generation or upload; delete an unused avatar |
+| `GET /api/admin/voices`, `POST /api/admin/voices/preview` | Installed Kokoro voices per course language plus custom voices (`custom:<id>`, listed under both languages and in `custom` with their details and courses), and a WAV sample of `voice` in `language` |
+| `POST /api/admin/voices/custom` | Multipart: one to ten speech samples as `files`, `name`, `speaker` and `consent=true`. Returns the custom voice with its chosen `base_en` and `base_it`; 422 with less than 10 s of speech, 503 when the voice converter is unavailable |
+| `PUT /api/admin/voices/custom/{vid}`, `DELETE /api/admin/voices/custom/{vid}` | Rename a custom voice, change its base voices or `tau` (0.1–1); delete it when no active course uses it |
+| `PUT /api/admin/courses/{cid}/presentation` | Set a course's `avatar_id`, `voice_en` and `voice_it` (a Kokoro voice, `custom:<id>` or null for the default) |
 
-`GET /api/courses/{cid}/presentation` returns a course's avatar and voices to anyone who can open the course. `GET /api/avatars/{aid}/image` serves a generated portrait as WebP. Students receive it only for an avatar used by a course they are enrolled in.
+`GET /api/courses/{cid}/presentation` returns a course's avatar, with its `label` (`generated` or `animated`), its voices and `custom_voice` flags per language, to anyone who can open the course. `GET /api/avatars/{aid}/image` serves a generated or uploaded portrait as WebP. Students receive it only for an avatar used by a course they are enrolled in.
 
 ## Curriculum, questions, and exchange
 

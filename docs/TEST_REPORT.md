@@ -1,5 +1,42 @@
 # AIuto acceptance report
 
+## Avatars from uploaded pictures and custom voices, 3 December 2026
+
+### Changes
+
+- Administrators can create an avatar from an uploaded JPEG, PNG or WebP picture (up to 10 MiB and 40 megapixels) after confirming the person's consent. The avatar service turns it upright from EXIF, crops a square portrait around the largest face on the CPU and optionally redraws it with SDXL image-to-image. The uploaded picture is deleted when the avatar is ready.
+- Administrators can create custom voices from one to ten speech samples, uploaded or recorded in the browser, after naming the speaker and confirming consent. A new `voice` service runs the OpenVoice V2 tone colour converter (MIT) on the GPU. It computes a speaker embedding, which is the only thing stored, and re-voices Kokoro's speech for courses that use the voice. If the converter fails, students hear the base voice.
+- Migration 7 adds `avatars.source` and `avatars.consent`, the `uploaded` origin, and the `voices` and `voice_bases` tables. `./aiuto models` pins the converter checkpoint (revision `f36e7ed`, SHA-256 `9652c27e…ab9e`). The student page labels animated photos and custom voices. The Computation page shows the converter's health and model file.
+
+### Defects found during verification and fixed
+
+- `chunks()` in the voice service attached a short final piece of speech to the wrong piece, because `pieces[-2] = …pieces.pop()` evaluates the pop before the index. Found by a unit test; fixed and covered.
+- Redraws ran out of GPU memory. `from_pipe` in diffusers 0.43 casts the shared SDXL modules to float32 unless a dtype is given, which doubled their memory and also changed the text-to-image pipeline. The redraw pipeline is now created in float16, with a regression test.
+- At strength 0.6, a "cartoon" redraw stayed close to the photograph. Strength is now 0.7 for cartoon and stylized 3D; 0.8 invented features such as glasses in a comparison on the same synthetic portrait.
+- The Local models list did not show the converter, and two buttons under the course voice pickers touched. Both fixed.
+
+### Results on the isolated CPU stack (macOS, synthetic data)
+
+Project `aiuto-uploadcheck` on loopback port 18794 (db, migrate, web, maintenance; no model files): `./aiuto test` passed 57 tests, including the database tests for the upload queue and custom voice references.
+
+### Results on the reference GPU host (synthetic data, [evidence](evidence/presentation-gpu.jsonl))
+
+A separate checkout ran the isolated project `aiuto-upcheck` on loopback port 18795 with db, migrate, web (GPU speech models), maintenance, avatar and voice, without its own language model or worker. `.models` was linked to the live checkout's models, and `./aiuto models` added the converter files after verifying the checksums. The converter loaded on the GPU with every checkpoint weight matched. `./aiuto test` passed 61 tests (3 converter tests skipped in the web image), and the converter tests passed in the voice container.
+
+- Uploads: without consent and as a GIF, uploads were refused with 422. An SDXL portrait of an imaginary person, placed off-centre on a 2400 × 1700 canvas and stored sideways with EXIF orientation 6, became a ready portrait in 2.0 s. The face filled 44.5 % of the height (target 45 %) and the mouth was found with confidence 0.93. Redraws took 14.1 s (cartoon, including a 6 s model load) and 8.1 s (stylized 3D), mouth confidence 0.90. The cartoon redraw has a painted rather than flat 2D look.
+- Custom voice: two Kokoro `am_onyx` recordings (31 s, labelled synthetic) gave 29.4 s of voiced speech. Without consent, creation was refused with 422. The first voice took 42.5 s, because the 13 candidate base voices were measured once; a second voice took 0.1 s. The chosen bases were `bm_fable` (English) and `im_nicola` (Italian), both male like the speaker.
+- Likeness, measured as cosine similarity of speaker embeddings from the converter's own reference encoder on held-out sentences, so not an independent measure: converted speech scored 0.941 (English) and 0.934 (Italian) against the speaker, compared with 0.712 and 0.749 for the base voice alone, 0.25–0.27 for the default voices and 0.986 for the speaker on a new sentence.
+- Latency: five previews per voice took 1,234–1,345 ms (`af_heart`) and 1,245–1,948 ms (custom, English), and 1,073–1,407 ms (`if_sara`) and 1,131–1,406 ms (custom, Italian), end to end through the API. Conversion adds about 0.1–0.2 s per sentence at the median.
+- A course using the uploaded avatar and the custom voice returned the label `animated` and custom voice flags for both languages. Deleting the voice while in use was refused with 409.
+- Lip sync in Chrome (`tests/browser_lipsync.py`, fake microphone): with the uploaded portrait and the custom voice, the mouth region changed on 49 % (English) and 50 % (Italian) of frames while the question was spoken and on none afterwards, at 60 frames per second. The student saw "Photo animated by AI · synthetic voice modelled on a real person" and its Italian equivalent. Every speech request returned 200.
+- Screenshots in `docs/images/` were recaptured from this stack, including the new `16-admin-voice-studio.png`. All 15 Mermaid diagrams parsed with Mermaid 11.6.0.
+
+### Not verified
+
+- Pictures and voices of real people. All inputs were synthetic, and likeness to a real speaker was not judged by listeners.
+- Recording samples in the browser with a physical microphone; the recorder needs HTTPS or localhost and was not exercised.
+- A spoken turn with a custom voice while the language model also runs; on the reference host this depends on GPU memory left by other workloads.
+
 ## Administration console, course avatars and voices, 3 December 2026
 
 ### Changes

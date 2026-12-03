@@ -5,8 +5,12 @@ export type Activity = 'idle' | 'speaking' | 'listening' | 'evaluating'
 export type Viseme = { open: number; wide: number; round: number }
 export type Mouth = { x: number; y: number; width: number; face_height: number; eyes?: number[][] }
 export type AvatarSpec = {
-  id: number; name: string; style: 'stylized' | 'cartoon' | 'photorealistic'; origin: 'procedural' | 'generated';
-  config: { palette?: string; shape?: string }; mouth: Mouth | null; image: string | null; generated: boolean;
+  id: number; name: string; style: 'stylized' | 'cartoon' | 'photorealistic'; origin: 'procedural' | 'generated' | 'uploaded';
+  config: { palette?: string; shape?: string; redrawn?: boolean }; mouth: Mouth | null; image: string | null;
+  /** True for a portrait (generated or uploaded) animated with a mouth warp. */
+  generated: boolean;
+  /** What students are told: drawn by the image model, or a real picture animated by AIuto. */
+  label?: 'generated' | 'animated' | null;
 }
 
 const closed: Viseme = { open: 0, wide: 0, round: 0 }
@@ -153,9 +157,9 @@ void main() {
 
 type Props = { spec: AvatarSpec | null; activity: Activity; viseme: () => Viseme; size?: number }
 
-/** Speaking avatar: the procedural stylized character, or a generated portrait animated with a mouth warp. */
+/** Speaking avatar: the procedural stylized character, or a generated or uploaded portrait animated with a mouth warp. */
 export function Avatar({ spec, activity, viseme, size = 130 }: Props) {
-  const portrait = spec?.origin === 'generated' && spec.image && spec.mouth
+  const portrait = spec?.origin !== 'procedural' && spec?.image && spec.mouth
   return <div className={'avatar ' + activity + (portrait ? ' portrait' : '')} style={{ width: size + 2, height: size + 2 }} aria-hidden="true">
     {portrait ? <Portrait key={spec.id} spec={spec} activity={activity} viseme={viseme} size={size} />
       : <Character key={spec?.id ?? 0} spec={spec} activity={activity} viseme={viseme} size={size} />}

@@ -14,7 +14,7 @@ from .db import audit, db, record_metric
 from .inference import evaluate
 from .privacy import TRANSCRIPT_DAYS
 from .questions import Input
-from .voice import synthesize, transcribe
+from .voice import resolve as resolve_voice, speak, transcribe
 
 router = APIRouter(prefix="/api")
 Actor = Annotated[dict, Depends(account)]
@@ -180,12 +180,18 @@ def speech(eid: int, revision: int, actor: Actor):
                     text = row["feedback"][:1000] + " " + text
     if not text.strip():
         raise HTTPException(409, "Speech unavailable")
-    with db() as conn:
-        course = conn.execute("SELECT voice_en,voice_it FROM courses WHERE id=%s", (exam["course_id"],)).fetchone()
-    voice = course["voice_it"] if exam["language"] == "it" else course["voice_en"]
     started = time.perf_counter()
     try:
-        audio = synthesize(text[:2000], exam["language"], voice)
+        with db() as conn:
+            course = conn.execute("SELECT voice_en,voice_it FROM courses WHERE id=%s", (exam["course_id"],)).fetchone()
+            voice, custom = resolve_voice(conn, course["voice_it"] if exam["language"] == "it" else course["voice_en"],
+                                          exam["language"])
+        audio, problem = speak(text[:2000], exam["language"], voice, custom)
+        if problem:
+            logger.warning("Exam %s custom voice unavailable; using its base voice", eid)
+            with db() as conn:
+                record_metric(conn, "voice_conversion", (time.perf_counter() - started) * 1000, ok=False,
+                              course_id=exam["course_id"], language=exam["language"])
     except Exception as exc:
         logger.warning("Exam %s speech synthesis failed (%s)", eid, type(exc).__name__)
         with db() as conn:

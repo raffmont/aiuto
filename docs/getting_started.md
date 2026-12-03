@@ -21,7 +21,7 @@ Sign in as an administrator. The **Dashboard** opens first. Under **Accounts**, 
 
 Under **Courses**, select **New course**, or search by title and select **Manage**. Choose one lead professor and, where appropriate, additional professors, then save. Assigned professors find the course in their own course selector.
 
-In the course's **Avatar and voice** tab, choose the examiner avatar and the English and Italian voices, and select **Play sample** to hear and see them. To create a new avatar, open **Avatar studio**: describe an imaginary character and choose a style to generate a portrait on the GPU, or create a stylized 3D character instantly.
+In the course's **Avatar and voice** tab, choose the examiner avatar and the English and Italian voices, and select **Play sample** to hear and see them. To create a new avatar, open **Avatar studio**: describe an imaginary character and choose a style to generate a portrait on the GPU, upload a portrait of a consenting person, or create a stylized 3D character instantly. To give a course the voice of a real speaker, open **Voice studio**, upload or record 30 to 60 seconds of their speech, confirm their consent and choose the new voice in the course's **Avatar and voice** tab.
 
 ![Administration dashboard](images/02-admin-dashboard.png)
 

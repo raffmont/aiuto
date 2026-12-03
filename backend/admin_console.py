@@ -25,6 +25,7 @@ MODEL_ASSETS = {
     "Kokoro voices": "kokoro/voices-v1.0.bin",
     "Avatar image model (SDXL base 1.0)": "sdxl/unet/diffusion_pytorch_model.fp16.safetensors",
     "Avatar face detector (YuNet)": "yunet/face_detection_yunet_2023mar.onnx",
+    "Voice converter (OpenVoice V2)": "openvoice/checkpoint.pth",
 }
 LOGO_TYPES = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
 
@@ -72,12 +73,24 @@ def llm_status():
         return {"healthy": False, "detail": "unreachable"}
 
 
+def converter_status():
+    from .voice import CONVERTER_URL
+
+    try:
+        response = httpx.get(CONVERTER_URL + "/health", timeout=2, trust_env=False)
+        details = response.json()
+        return {"healthy": response.status_code == 200, "installed": bool(details.get("installed")),
+                "loaded": bool(details.get("loaded")), "device": details.get("device")}
+    except (httpx.HTTPError, ValueError):
+        return {"healthy": False, "installed": None, "loaded": False, "device": None}
+
+
 def services(conn):
     rows = conn.execute("""SELECT name,details,updated_at,updated_at>now()-interval '1 minute' AS alive
                            FROM service_status ORDER BY name""").fetchall()
     from . import voice
 
-    return {"llm": llm_status(), "heartbeats": rows, "speech_loaded": voice.loaded()}
+    return {"llm": llm_status(), "heartbeats": rows, "speech_loaded": voice.loaded(), "converter": converter_status()}
 
 
 def queue_counts(conn):
