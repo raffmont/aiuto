@@ -1,0 +1,1 @@
+{"data": "synthetic", "check": "Moodle native import", "artifact": "course export", "artifact_sha256": "10158629bb9cfcbb16f6d7bb9feb1d06e984859a2defca689afd63b3fc9411fd", "moodle": "4.5.4 (Build: 20250414)", "native_import": {"essay": 6, "multichoice": 4, "truefalse": 2}, "questions": 12, "reexport_matches": true}
