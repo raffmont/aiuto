@@ -31,6 +31,14 @@ A separate checkout ran the isolated project `aiuto-upcheck` on loopback port 18
 - Lip sync in Chrome (`tests/browser_lipsync.py`, fake microphone): with the uploaded portrait and the custom voice, the mouth region changed on 49 % (English) and 50 % (Italian) of frames while the question was spoken and on none afterwards, at 60 frames per second. The student saw "Photo animated by AI · synthetic voice modelled on a real person" and its Italian equivalent. Every speech request returned 200.
 - Screenshots in `docs/images/` were recaptured from this stack, including the new `16-admin-voice-studio.png`. All 15 Mermaid diagrams parsed with Mermaid 11.6.0.
 
+### Deployment to the reference host
+
+On 3 December 2026 at 18:48 CET, with no live session and no pending job, the live checkout was updated from `9bf4551` to `6f06b9b` with `git pull --ff-only` (umask 0002). Before the update, a custom-format `pg_dump` (30 table-data entries in `pg_restore --list`) and a copy of `.env` were stored in a mode-700 directory, and the running images were tagged `aiuto-app:rollback-20261203-1848` (`sha256:2909de09…`) and `aiuto-avatar:rollback-20261203-1848` (`sha256:d1c48ce6…`). `.env`, `.models`, `branding/` and the database volume were kept. `./aiuto models` verified all checksums; the converter files were already present from the check.
+
+After `./aiuto bootstrap` and `./aiuto start` (`aiuto-app:local` `sha256:d5f840b290b4fa8d22b23e2202de7ef9f95d2c17aac5a2b8da7e720c092c3422`, `aiuto-avatar:local` `sha256:96245a361d8a8e371acbab23d0a55bc64e6ae5927a8f67f2f210bac843490532`), migration 7 was applied, the `voice` service loaded the converter on the GPU, and all services were running. `./aiuto test` passed 61 tests (3 skipped), and the converter tests passed in the live voice container. Signed in as the administrator, the voice list (28 English and 2 Italian voices, no custom voices yet), the Computation page (converter healthy on the GPU, model file present), the avatar library and the other console sections answered 200. No records were created on the live stack.
+
+To roll back, restore the dump, tag both rollback images as `:local`, check out `9bf4551` and start without rebuilding, then remove the `voice` container with `docker compose rm -sf voice`. Migration 7 only adds columns, a constraint value and tables.
+
 ### Not verified
 
 - Pictures and voices of real people. All inputs were synthetic, and likeness to a real speaker was not judged by listeners.
