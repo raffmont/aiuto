@@ -1,5 +1,15 @@
 # AIuto acceptance report
 
+## Harness release on Rainbow, 3 December 2026
+
+Commit `4e86385`, merged as [raffmont/aiuto#1](https://github.com/raffmont/aiuto/pull/1), was deployed to the reference host at 03:03 Europe/Rome. Before the update, the live checkout was clean on `main` at `9f38c7c`. There were no live sessions and no queued or running jobs. A private custom-format dump (834,638 bytes) was written to a new mode-700 directory, and `pg_restore --list` read its 23 table-data entries. The running image `sha256:db20c046c08d0a34519fc018cc7447ca9af3551f7fd652498188986d759d1c77` was tagged `aiuto-app:rollback-20261203-030315`.
+
+`git pull --ff-only` advanced the checkout to `4e86385` and kept `.env`, `.models`, `branding/` and the database volume. `./aiuto bootstrap` built `sha256:32a3b7c5d2520052c500516f623025c9e8739c4e708976bdd73f7678b65da230`. `./aiuto start` reported db, llm, web, worker and maintenance healthy. The release contains no migration.
+
+On the deployed image, `./aiuto test` passed 23 tests, and loopback health and index returned HTTP 200. `./aiuto generation sheet` and `./aiuto load --help` responded without writing records. No harness that creates records ran against the live database. The model-dependent and physical-microphone runs still wait for the maintenance window described below.
+
+Rollback: `docker tag aiuto-app:rollback-20261203-030315 aiuto-app:local && ./aiuto start`. The database needs no restore, because no migration ran.
+
 ## Acceptance harnesses on 3 December 2026
 
 This change turns the checks that were not executed on 2 December into repeatable harnesses. It runs every part that does not need a person or the GPU host. All inputs were synthetic. The run used macOS 26.6.2 arm64 with Docker Engine 28.5.2 and Compose 2.40.3. It ran as the Compose project `aiuto-review`, created by `scripts/isolated review 18790 --cpu`, with db, migrate, web and maintenance, its own volume, loopback port 18790 and no model files. The final image was `aiuto-app:review` at `sha256:18949539b281d74127b1e57eb3e8a73d4585ec27ad40409755d63edd9e0c6f6d`. The browser was Playwright Chromium headless shell 159.0.8154.6. The workspace has no Git metadata.
