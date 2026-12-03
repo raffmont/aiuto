@@ -147,9 +147,10 @@ Stop preserves state. Deploy from a git clone of this repository that tracks `ma
 Bootstrap leaves an existing `.env` untouched. To roll back, tag the previous `aiuto-app:local` image before rebuilding and restore the pre-update dump if a migration has run. Back up the database into a private directory on authorized storage.
 
 ~~~sh
-umask 077
-docker compose exec -T db pg_dump -U aiuto -Fc aiuto > /path/to/private/aiuto.dump
+(umask 077; docker compose exec -T db pg_dump -U aiuto -Fc aiuto > /path/to/private/aiuto.dump)
 ~~~
+
+Keep the restrictive `umask` in the subshell: files that a later `git pull` writes under `umask 077` are unreadable inside the rebuilt containers.
 
 Back up .env independently with restricted access. Validate restores against a separate database with pg_restore --exit-on-error. Keep the old database available until the restore is verified. Protect and retire database backups according to the same retention policy.
 

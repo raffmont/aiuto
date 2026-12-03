@@ -31,6 +31,16 @@ Project `aiuto-admincheck` on loopback port 18792, CPU mode, image `aiuto-app:ad
 - Lip sync in Chrome (`tests/browser_lipsync.py`, fake microphone, [evidence](evidence/lipsync-gpu.jsonl)): with the generated photorealistic avatar and the course voices (English default, Italian `im_nicola`), the mouth region changed on 66 % (English) and 63 % (Italian) of frames while the question was spoken and on none of the frames afterwards, at 60 frames per second. The "AI-generated avatar" label was shown. With the procedural Amber examiner, 71 % of speaking frames changed and none of the silent ones changed except one, and no label was shown. Every speech request returned 200.
 - Screenshots in `docs/images/` were recaptured from this stack with `scripts/screenshots.py`. All 14 Mermaid diagrams in the README, `architecture.md` and `diagrams.md` parsed and rendered with Mermaid 11.6.0 in Chrome.
 
+### Deployment to the reference host
+
+On 3 December 2026 at 13:09 CET, with no live session and no queued job, the live checkout was updated from `b5d44e1` to `8c4efdb` with `git pull --ff-only`. Before the update, a custom-format `pg_dump` (23 table-data entries in `pg_restore --list`) and a copy of `.env` were stored in a mode-700 directory outside the checkout, and the running image was tagged `aiuto-app:rollback-20261203-1309` (`sha256:3eac523ca87f06e34ac5e4d4de8d2c06dc611182a345b7616a46aad55371cf1b`). `.env`, `.models`, `branding/` and the database volume were kept.
+
+The first `./aiuto start` failed: the migration container could not read `backend/db.py`. The pull had run in the same shell as the backup's `umask 077`, so files it wrote were owner-only and were copied that way into the image. Read permission was restored on the tracked files and their directories, and the images were rebuilt. The installation guide now limits the `umask` to a subshell around `pg_dump`.
+
+After the rebuild (`aiuto-app:local` `sha256:2909de096766e1976acec72f77034eb2f31804de1472a90a4dced568895d6c0d`, `aiuto-avatar:local` `sha256:d1c48ce682a4c44a72d1401e9fd3f8a7e0f6ffe882005a79aac2e3928081439a`), migration 6 was applied and all services were running. `./aiuto test` passed 45 tests on the deployed image. Signed in as the administrator, the dashboard, settings, computation, avatars, voices, courses, Moodle and log endpoints all returned 200. The existing theme, courses and audit log were preserved, and the avatar service reported idle with its model installed and 9.6 GB of GPU memory free.
+
+To roll back, restore the dump into the database, then run `docker tag aiuto-app:rollback-20261203-1309 aiuto-app:local`, check out `b5d44e1` and start without rebuilding. Migration 6 only adds tables and columns.
+
 ### Not verified
 
 - Email delivery through a real SMTP server. The outbox, token handling and the test-message route were exercised without a reachable server.

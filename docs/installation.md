@@ -31,8 +31,9 @@ ssh -N -L 8780:127.0.0.1:8780 user@deployment-host
 Before upgrades, store a private PostgreSQL custom-format backup and check its archive index. Test restoration in a separate database. Back up `.env` independently with restricted access. Rebuild with `./aiuto bootstrap`, start the updated containers, and verify service health, schema revision and the test suite. Invoke `./aiuto models` explicitly when the release changes the asset manifest, as the release with the avatar generator does. Tag `aiuto-avatar:local` for rollback as well once it exists.
 
 ```sh
-umask 077
-docker compose exec -T db pg_dump -U aiuto -Fc aiuto > /path/to/private/aiuto.dump
+(umask 077; docker compose exec -T db pg_dump -U aiuto -Fc aiuto > /path/to/private/aiuto.dump)
 ```
+
+Keep the restrictive `umask` inside the subshell. A `git pull` in a shell with `umask 077` writes owner-only files, and the image build copies them that way, so the containers cannot read them.
 
 `./aiuto stop` stops containers and preserves the database volume. Keep database archives, credentials, inference assets and temporary runtime artifacts outside version control.
