@@ -30,7 +30,7 @@ flowchart LR
     maintenance["maintenance: retention"] --> db
 ```
 
-All inference runs locally on the GPU host. Only `web` publishes a port, and it binds to loopback. See [diagrams and schemas](docs/diagrams.md) for the network topology, data model, question lifecycle and practice-session state machine.
+All inference runs locally on the GPU host. Only `web` publishes a port, on loopback unless `AIUTO_BIND` says otherwise. See [diagrams and schemas](docs/diagrams.md) for the network topology, data model, question lifecycle and practice-session state machine.
 
 ## Start with Docker Compose
 
@@ -55,14 +55,14 @@ Open [http://localhost:8780](http://localhost:8780). Bootstrap generates the fix
 | student | AIUTO_STUDENT_PASSWORD |
 | auditor | AIUTO_AUDITOR_PASSWORD |
 
-To run on a different port, set both AIUTO_PORT and AIUTO_ORIGIN before start.
+To run on a different port, set both AIUTO_PORT and AIUTO_ORIGIN before start. AIUTO_BIND (default 127.0.0.1) selects the host address; see [Configuration](docs/configuration.md).
 
 ### Target host
 
-Run this tunnel from your workstation and open the same localhost URL. The browser treats localhost as a secure context for microphone permission. The service binds to loopback on the host.
+On the reference host the service is published at http://193.205.230.76:8270 (`AIUTO_BIND=0.0.0.0`, `AIUTO_PORT=8270`, `AIUTO_ORIGIN=http://193.205.230.76:8270`). Over that plain-HTTP origin, browsers block the microphone, so voice practice is unavailable there and passwords are not encrypted in transit. For voice practice, use an HTTPS origin or a loopback deployment reached through a tunnel such as:
 
 ~~~sh
-ssh -N -L 8780:127.0.0.1:8780 rmontella@193.205.230.76
+ssh -N -L 8780:127.0.0.1:8780 user@deployment-host
 ~~~
 
 For a separately authorized HTTPS reverse proxy, set AIUTO_ORIGIN to the exact HTTPS origin, retain the loopback binding, and point the proxy at that published port. Session cookies use the Secure attribute with an HTTPS origin.

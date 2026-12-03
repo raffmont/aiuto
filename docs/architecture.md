@@ -7,7 +7,7 @@ FastAPI serves the React/TypeScript build and API at one browser origin. Postgre
 ```mermaid
 flowchart LR
   browser["Browser<br/>React UI, microphone, playback"]
-  subgraph host["Docker host (loopback 127.0.0.1:AIUTO_PORT)"]
+  subgraph host["Docker host (AIUTO_BIND:AIUTO_PORT, default 127.0.0.1)"]
     subgraph private["private network (internal, no egress)"]
       web["web<br/>FastAPI + built UI<br/>Faster-Whisper, Kokoro"]
       worker["worker<br/>generation queue"]
@@ -33,7 +33,7 @@ flowchart LR
   web -- "imports network: OIDC code exchange" --> idp
 ```
 
-*Figure 1. Compose services and networks. Only `web` publishes a port, on host loopback. The `private` network is internal; `web` alone joins the `imports` network for public HTML import and OpenID Connect.*
+*Figure 1. Compose services and networks. Only `web` publishes a port, on host loopback unless `AIUTO_BIND` selects another address. The `private` network is internal; `web` alone joins the `imports` network for public HTML import and OpenID Connect.*
 
 ## Curriculum and authority
 
@@ -80,7 +80,7 @@ The oral examiner uses browser microphone capture and HTTP audio uploads, with l
 
 ```mermaid
 stateDiagram-v2
-  state follow_up as "follow-up"
+  state "follow-up" as follow_up
   [*] --> ready: start session (versions pinned)
   ready --> listening: listen (voice)
   asking --> listening: listen (voice)

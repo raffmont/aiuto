@@ -8,7 +8,7 @@ These diagrams describe the implementation in this repository: `compose.yaml`, `
 flowchart LR
     browser["Browser<br/>React UI, microphone, playback"]
     proxy["Optional HTTPS reverse proxy<br/>(institutional)"]
-    subgraph host["Docker host (loopback 127.0.0.1:AIUTO_PORT)"]
+    subgraph host["Docker host (AIUTO_BIND:AIUTO_PORT, default 127.0.0.1)"]
         subgraph private["private network (internal: true)"]
             web["web<br/>FastAPI + built UI<br/>Faster-Whisper STT, Kokoro TTS<br/>GPU"]
             worker["worker<br/>generation queue"]
@@ -23,7 +23,7 @@ flowchart LR
     internet(("Public web<br/>HTML import, OIDC providers"))
 
     browser -- "same origin HTTP" --> proxy --> web
-    browser -. "SSH tunnel or loopback" .-> web
+    browser -. "loopback, SSH tunnel or AIUTO_BIND address" .-> web
     web --> db
     worker --> db
     maintenance --> db
@@ -36,7 +36,7 @@ flowchart LR
     web -- "imports network (egress)" --> internet
 ```
 
-Only `web` publishes a port, and only on loopback. PostgreSQL and llama.cpp have no published ports. `web` is the only service on the egress network, which it uses for public HTML import and the OpenID Connect token and key endpoints.
+Only `web` publishes a port, on loopback by default (`AIUTO_BIND`). PostgreSQL and llama.cpp have no published ports. `web` is the only service on the egress network, which it uses for public HTML import and the OpenID Connect token and key endpoints.
 
 ## Data model
 
