@@ -11,14 +11,41 @@ Password login accepts JSON with `username` and `password` at `POST /api/login`,
 | `GET /api/health`, `GET /api/site`, `GET /api/branding/logo` | Public health, site settings and optional institutional logo |
 | `GET /api/accounts`, `POST /api/accounts` | Administrator account directory and creation |
 | `GET /api/accounts/{uid}`, `PUT /api/accounts/{uid}`, `DELETE /api/accounts/{uid}` | Administrator account detail, update and deactivation |
+| `DELETE /api/accounts/{uid}/record` | Permanent deletion of an account with no recorded activity. 409 lists the history otherwise |
+| `POST /api/accounts/{uid}/invite` | Email an invitation link to set the password |
+| `GET /api/accounts/{uid}/courses`, `PUT /api/accounts/{uid}/courses` | A student's enrolments or a professor's additional courses, set with `course_ids` |
+| `POST /api/password/forgot`, `POST /api/password/reset` | Request a reset link by username or email (same answer whether or not the account exists), and set a password with a reset or invitation `token`. 410 for an expired or used link |
 | `GET /api/courses`, `GET /api/courses/{cid}` | Active courses visible to the caller. Students receive only ID, title and synthetic flag. Administrator responses include the lead and additional professor IDs |
 | `POST /api/courses`, `PUT /api/courses/{cid}`, `DELETE /api/courses/{cid}` | Create or update a course, and archive it as administrator |
 | `POST /api/courses/{cid}/enrollments` | Enrol a student by username as a course writer |
 | `GET /api/courses/{cid}/dashboard` | Course curriculum, question bank, jobs, analytics and audit for authorised staff |
 
-Account records returned to administrators include `id`, `username`, `display_name`, `role`, and `disabled`. A display name is optional and need not be unique. For an update, omitting `display_name` preserves it and passing JSON `null` clears it. Password material is omitted from account responses.
+Account records returned to administrators include `id`, `username`, `display_name`, `email`, `role`, and `disabled`. Creating an account with `invite: true` emails an invitation when SMTP and invitations are enabled. A display name is optional and need not be unique. For an update, omitting `display_name` preserves it and passing JSON `null` clears it. Password material is omitted from account responses.
 
 For course creation or update, send `title`, the lead account ID as `owner`, and an optional `professor_ids` array for additional professors. The administrator resolves people from the account directory. On update, an explicit empty array removes the additional assignments. Professors can create their own courses and edit titles where authorised. Teaching-team assignments remain an administrator operation.
+
+## Administration console
+
+These routes require the administrator role.
+
+| Method and path | Function |
+| --- | --- |
+| `GET /api/admin/dashboard` | Session, account, course, question, queue, email and database figures, GPU status, service heartbeats, latency and recent activity |
+| `GET /api/admin/settings`, `PUT /api/admin/settings/{section}` | Read and save `appearance`, `auth`, `smtp`, `email` or `computation`. The body is `{values}`; for `smtp` it can add `password` or `clear_password`. The SMTP password is never returned |
+| `POST /api/admin/settings/logo`, `DELETE /api/admin/settings/logo` | Upload (multipart `file`, PNG, WebP or JPEG up to 1 MiB) or remove the logo |
+| `POST /api/admin/settings/smtp/test` | Send a test message to `recipient` |
+| `GET /api/admin/courses`, `POST /api/admin/courses/{cid}/restore`, `DELETE /api/admin/courses/{cid}/record` | Course list with counts, restore an archived course, and permanently delete a course with no history |
+| `GET /api/admin/moodle` | Moodle import and export history per course |
+| `GET /api/admin/computation` | GPU, services, queue policy, installed model files and jobs |
+| `POST /api/admin/computation/jobs/{jid}/cancel`, `POST /api/admin/computation/jobs/{jid}/priority` | Cancel a pending job, or set a queued job's `priority` (−10 to 10) |
+| `POST /api/admin/computation/speech/release` | Unload the speech models from the web process when no spoken session is live |
+| `GET /api/admin/analytics/performance?days=`, `GET /api/admin/analytics/usage?days=`, `GET /api/admin/analytics/logs` | Operation timings, usage per day and course, and the audit log filtered by `action`, `username` and `course` |
+| `GET /api/admin/avatars`, `POST /api/admin/avatars/procedural`, `POST /api/admin/avatars/generate` | Avatar library, create a stylized character, or queue an SDXL portrait with `name`, `style` (`photorealistic`, `cartoon` or `stylized`), `description` and optional `seed` |
+| `PUT /api/admin/avatars/{aid}`, `POST /api/admin/avatars/{aid}/retry`, `DELETE /api/admin/avatars/{aid}` | Rename, recalibrate the mouth or change a character's colours; retry a failed generation; delete an unused avatar |
+| `GET /api/admin/voices`, `POST /api/admin/voices/preview` | Installed Kokoro voices per course language, and a WAV sample of `voice` in `language` |
+| `PUT /api/admin/courses/{cid}/presentation` | Set a course's `avatar_id`, `voice_en` and `voice_it` |
+
+`GET /api/courses/{cid}/presentation` returns a course's avatar and voices to anyone who can open the course. `GET /api/avatars/{aid}/image` serves a generated portrait as WebP. Students receive it only for an avatar used by a course they are enrolled in.
 
 ## Curriculum, questions, and exchange
 
@@ -41,4 +68,4 @@ Students create practice sessions with `POST /api/courses/{cid}/exams` and resum
 
 `GET /api/exams/policy` describes student transcript policy. Signed-in users can download their data through `GET /api/privacy/export`. Students may withdraw retained answers for an individual session using `DELETE /api/exams/{eid}/transcripts`, or across their sessions using `DELETE /api/privacy/transcripts`.
 
-Errors carry a JSON `detail` field. Typical statuses are 401 for a missing or expired session, 403 for denied roles or request tokens, 404 for inaccessible records, 409 for conflicting state, 413 for a size limit, 422 for invalid input, and 503 when local evaluation or speech synthesis is unavailable.
+Errors carry a JSON `detail` field. Typical statuses are 401 for a missing or expired session, 403 for denied roles or request tokens, 404 for inaccessible records, 409 for conflicting state, 413 for a size limit, 422 for invalid input, and 503 when local evaluation, speech synthesis or the voice pack is unavailable. Saving a course voice or requesting a voice preview without the installed voice pack returns 503 with the command to install it.

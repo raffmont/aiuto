@@ -16,9 +16,12 @@ from starlette.formparsers import MultiPartException
 
 from . import moodle
 from .administration import router as administration
+from .admin_console import router as admin_console
+from .avatars import router as avatars
+from .mail import router as mail, start_sender
 from .bank import insert_version, router as bank_router
 from .auth import (
-    account, course_access, create_session, password_hash, password_login_enabled, password_ok, require,
+    account, course_access, create_session, password_hash, password_ok, require,
     same_origin, secure_cookies, token_hash,
 )
 from .db import audit, db
@@ -26,13 +29,23 @@ from .ingestion import REMOTE_HTML_LIMIT, UPLOAD_LIMIT, UPLOAD_MIB, extract, pub
 from .questions import Blankless, Input
 from .exams import router as exams
 from .privacy import router as privacy
-from .site_config import router as site_config, settings
+from .site_config import router as site_config, settings, validate_environment
 from .sso import router as sso
 
 app = FastAPI(title="AIuto", docs_url=None, redoc_url=None, openapi_url=None)
-settings()  # Fail early on an invalid deployment configuration.
-for router in (administration, exams, privacy, site_config, sso):
+validate_environment()  # Fail early on an invalid deployment configuration.
+for router in (administration, admin_console, avatars, exams, mail, privacy, site_config, sso):
     app.include_router(router)
+
+
+@app.on_event("startup")
+def start_background_sender():
+    app.state.mail_stop = start_sender()
+
+
+@app.on_event("shutdown")
+def stop_background_sender():
+    app.state.mail_stop.set()
 Actor = Annotated[dict, Depends(account)]
 
 
@@ -116,9 +129,9 @@ class Login(Input):
 @app.post("/api/login")
 def login(data: Login, request: Request, response: Response):
     same_origin(request)
-    if not password_login_enabled():
-        raise HTTPException(403, "Password sign-in is disabled")
     with db() as conn:
+        if not settings(conn)["password_login"]:
+            raise HTTPException(403, "Password sign-in is disabled")
         actor = conn.execute("SELECT id,username,role,password_hash FROM accounts WHERE username=%s AND NOT disabled FOR UPDATE",
                              (data.username,)).fetchone()
         encoded = actor.pop("password_hash") if actor else None
@@ -193,7 +206,7 @@ def courses(actor: Actor):
                     SELECT 1 FROM course_professors p WHERE p.course_id=c.id AND p.professor_id=%s
                 )) ORDER BY c.id""", (actor["id"], actor["id"])).fetchall()
         if actor["role"] == "administrator":
-            return conn.execute("""SELECT c.id,c.title,c.owner,c.synthetic,
+            return conn.execute("""SELECT c.id,c.title,c.owner,c.synthetic,c.avatar_id,c.voice_en,c.voice_it,
                 ARRAY(SELECT p.professor_id FROM course_professors p WHERE p.course_id=c.id
                       ORDER BY p.professor_id) AS professor_ids
                 FROM courses c WHERE c.archived_at IS NULL ORDER BY c.id""").fetchall()

@@ -1,6 +1,6 @@
 # Installation and operation
 
-The reference deployment uses Docker Engine and Docker Compose on a host with a CUDA-capable NVIDIA GPU, an appropriate driver, and NVIDIA Container Toolkit. Python 3 and curl are required by the host tools. Plan for about 7 GB of model weights in addition to container images, database storage, and backups. Image builds and explicit model provisioning require access to their package and artifact registries.
+The reference deployment uses Docker Engine and Docker Compose on a host with a CUDA-capable NVIDIA GPU, an appropriate driver, and NVIDIA Container Toolkit. Python 3 and curl are required by the host tools. Plan for about 14 GB of model weights (7.1 GB of them for the avatar generator) and about 12 GB of container images, in addition to database storage and backups. The GPU needs about 16 GB of memory to run the language model, the speech models and avatar generation; avatar jobs wait while less than 7,000 MiB is free. Image builds and explicit model provisioning require access to their package and artifact registries.
 
 ## Provision the application
 
@@ -14,7 +14,7 @@ From the checkout, run:
 ./aiuto status
 ```
 
-`doctor` reports Compose, the Docker daemon, the GPU and disk availability. `bootstrap` creates a private `.env` when absent, generates initial passwords and builds the application image. `models` materializes the pinned inference assets under `.models` and verifies their checksums. `start` checks the required assets and waits for Compose services. PostgreSQL uses a named volume. The migration service applies the pending schema revisions before the application starts.
+`doctor` reports Compose, the Docker daemon, the GPU and disk availability. `bootstrap` creates a private `.env` when absent, generates initial passwords and builds the application image and the avatar generator image. `models` materializes the pinned inference assets under `.models` and verifies their checksums. `start` checks the required language and speech assets and waits for Compose services. The avatar generator starts without its model files and fails avatar jobs with a message to run `./aiuto models` until they are present. PostgreSQL uses a named volume. The migration service applies the pending schema revisions before the application starts.
 
 For a new demonstration stack, run `./aiuto seed` to install synthetic accounts and a course. For an institutional deployment, follow [Configuration](configuration.md) before provisioning users. Run `./aiuto test` after rebuilding or upgrading.
 
@@ -28,7 +28,7 @@ To serve the network directly over plain HTTP, set `AIUTO_BIND=0.0.0.0`, the por
 ssh -N -L 8780:127.0.0.1:8780 user@deployment-host
 ```
 
-Before upgrades, store a private PostgreSQL custom-format backup and check its archive index. Test restoration in a separate database. Back up `.env` independently with restricted access. Rebuild with `./aiuto bootstrap`, start the updated containers, and verify service health, schema revision and the test suite. Invoke `./aiuto models` explicitly when the release changes the asset manifest.
+Before upgrades, store a private PostgreSQL custom-format backup and check its archive index. Test restoration in a separate database. Back up `.env` independently with restricted access. Rebuild with `./aiuto bootstrap`, start the updated containers, and verify service health, schema revision and the test suite. Invoke `./aiuto models` explicitly when the release changes the asset manifest, as the release with the avatar generator does. Tag `aiuto-avatar:local` for rollback as well once it exists.
 
 ```sh
 umask 077

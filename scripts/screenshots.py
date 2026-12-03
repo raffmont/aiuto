@@ -10,9 +10,11 @@ from playwright.sync_api import sync_playwright, expect
 env = dict(l.rstrip("\n").split("=", 1) for l in sys.stdin if "=" in l)
 URL = os.getenv("AIUTO_BROWSER_URL", "http://localhost:8780"); OUT = sys.argv[1]
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=os.getenv("AIUTO_BROWSER_EXECUTABLE"))
+    b = p.chromium.launch(executable_path=os.getenv("AIUTO_BROWSER_EXECUTABLE"), args=[
+        "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"])
     def session(user, key):
-        ctx = b.new_context(viewport={"width": 1280, "height": 860}, device_scale_factor=1, color_scheme="light")
+        ctx = b.new_context(viewport={"width": 1280, "height": 860}, device_scale_factor=1, color_scheme="light",
+                            permissions=["microphone"])
         page = ctx.new_page(); page.goto(URL)
         if user:
             page.get_by_label("Username").fill(user); page.get_by_label("Password").fill(env[key])
@@ -23,8 +25,20 @@ with sync_playwright() as p:
     ctx, page = session(None, None); page.wait_for_timeout(800)
     page.screenshot(path=f"{OUT}/01-sign-in.png"); ctx.close()
     ctx, page = session("admin", "AIUTO_ADMIN_PASSWORD")
-    page.get_by_text("Account and course administration").click(); page.wait_for_timeout(500)
-    page.screenshot(path=f"{OUT}/02-administration.png", full_page=True); ctx.close()
+    expect(page.get_by_role("heading", name="Dashboard")).to_be_visible(); page.wait_for_timeout(800)
+    page.screenshot(path=f"{OUT}/02-admin-dashboard.png", full_page=True)
+    def admin(section):
+        page.get_by_role("navigation", name="Administration").get_by_role("link", name=section, exact=True).click()
+        expect(page.get_by_role("heading", name=section, level=1)).to_be_visible(); page.wait_for_timeout(700)
+    admin("Settings"); page.screenshot(path=f"{OUT}/11-admin-settings.png")
+    admin("Courses")
+    page.get_by_role("button", name="Manage Computer Architecture").click()
+    page.get_by_role("tab", name="Avatar and voice").click(); page.wait_for_timeout(1500)
+    page.screenshot(path=f"{OUT}/12-admin-course-avatar-voice.png", full_page=True)
+    page.get_by_role("tab", name="Avatar studio").click(); page.wait_for_timeout(1500)
+    page.screenshot(path=f"{OUT}/13-admin-avatar-studio.png", full_page=True)
+    admin("Computation"); page.screenshot(path=f"{OUT}/14-admin-computation.png", full_page=True)
+    ctx.close()
     ctx, page = session("professor", "AIUTO_PROFESSOR_PASSWORD")
     page.screenshot(path=f"{OUT}/03-professor-curriculum.png", full_page=True)
     page.get_by_role("button", name="Sources", exact=True).click(); page.wait_for_timeout(400)
@@ -44,5 +58,15 @@ with sync_playwright() as p:
     page.get_by_label("Answer method").select_option("text")
     page.get_by_role("button", name="Start typed practice").click(); page.wait_for_timeout(1200)
     page.screenshot(path=f"{OUT}/10-student-typed-practice.png")
+    page.get_by_role("button", name="Stop").first.click(); page.wait_for_timeout(400)
+    # A spoken session shows the course avatar. It needs speech synthesis, so it is skipped on a stack without models.
+    page.get_by_role("button", name="New session").click()
+    page.get_by_label("Answer method").select_option("voice")
+    page.get_by_role("button", name="Enable microphone and start").click()
+    try:
+        page.wait_for_selector(".avatar.speaking", timeout=60000); page.wait_for_timeout(600)
+        page.screenshot(path=f"{OUT}/15-student-spoken-avatar.png")
+    except Exception:
+        print("Skipped 15-student-spoken-avatar.png: the question was not spoken (speech models unavailable?)")
     page.get_by_role("button", name="Stop").first.click(); page.wait_for_timeout(400); ctx.close()
     b.close()

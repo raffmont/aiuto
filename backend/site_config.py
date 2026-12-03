@@ -3,15 +3,15 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
-from .auth import password_login_enabled
+from .db import db
 from .ingestion import UPLOAD_MIB
 from .privacy import AUDIT_DAYS, PRACTICE_DAYS, TRANSCRIPT_DAYS
-from .sso import enabled_providers
+from .settings_store import THEMES, effective
+from .sso import active_providers, enabled_providers
 
 router = APIRouter(prefix="/api")
-THEMES = {"parthenope", "classic", "high-contrast"}
 LOGOS = {"logo.png": "image/png", "logo.webp": "image/webp", "logo.jpg": "image/jpeg"}
 BRANDING_DIR = Path("/branding")
 
@@ -24,6 +24,10 @@ def logo_file():
     return None
 
 
+def stored_logo(conn):
+    return conn.execute("SELECT media_type,data,updated_at FROM site_assets WHERE name='logo'").fetchone()
+
+
 def public_link(key):
     value = os.getenv(key, "").strip()
     if not value:
@@ -34,20 +38,29 @@ def public_link(key):
     return value
 
 
-def settings():
-    theme = os.getenv("AIUTO_THEME", "parthenope")
-    if theme not in THEMES:
-        raise ValueError(f"Unknown AIUTO_THEME: {theme}")
-    providers = enabled_providers()
-    if not providers and not password_login_enabled():
-        raise ValueError("Configure at least one sign-in method")
+def validate_environment():
+    """Fail at start-up on an invalid deployment configuration. Stored settings are validated when saved."""
+    if os.getenv("AIUTO_THEME", "parthenope") not in THEMES:
+        raise ValueError(f"Unknown AIUTO_THEME: {os.getenv('AIUTO_THEME')}")
+    enabled_providers()
+    public_link("AIUTO_PRIVACY_NOTICE_URL")
+    public_link("AIUTO_ACCESSIBILITY_STATEMENT_URL")
+
+
+def settings(conn):
+    values = effective(conn)
+    appearance, auth = values["appearance"], values["auth"]
+    providers = active_providers(conn)
+    logo = stored_logo(conn)
+    version = int(logo["updated_at"].timestamp()) if logo else 0
     return {
-        "name": os.getenv("AIUTO_BRAND_NAME", "AIuto").strip()[:60] or "AIuto",
-        "tagline": os.getenv("AIUTO_TAGLINE", "Practice for your next assessment.").strip()[:160],
-        "theme": theme,
-        "logo": "/api/branding/logo" if logo_file() else None,
+        "name": appearance["name"],
+        "tagline": appearance["tagline"],
+        "theme": appearance["theme"],
+        "logo": f"/api/branding/logo?v={version}" if logo or logo_file() else None,
         "providers": providers,
-        "password_login": password_login_enabled(),
+        "password_login": auth["password_login"] or not providers,
+        "password_reset": bool(values["smtp"]["enabled"] and values["email"]["password_reset"] and auth["password_login"]),
         "controller": os.getenv("AIUTO_PRIVACY_CONTROLLER", "").strip()[:160],
         "contact": os.getenv("AIUTO_PRIVACY_CONTACT", "").strip()[:200],
         "privacy_notice": public_link("AIUTO_PRIVACY_NOTICE_URL"),
@@ -61,11 +74,17 @@ def settings():
 
 @router.get("/site")
 def site_settings():
-    return settings()
+    with db() as conn:
+        return settings(conn)
 
 
 @router.get("/branding/logo")
 def brand_logo():
+    with db() as conn:
+        logo = stored_logo(conn)
+    if logo:
+        return Response(bytes(logo["data"]), media_type=logo["media_type"],
+                        headers={"Cache-Control": "public, max-age=300"})
     logo = logo_file()
     if not logo:
         raise HTTPException(404, "Logo unavailable")

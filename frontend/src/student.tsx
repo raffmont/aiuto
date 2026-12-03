@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from './api'
 import type { Course, Exam, Item } from './api'
-import { Avatar, speechEnvelope } from './avatar'
+import { Avatar, speechVisemes, visemeAt } from './avatar'
+import type { AvatarSpec, Viseme } from './avatar'
 
 type PlayState = 'idle' | 'speaking' | 'listening' | 'evaluating'
 type Written = Pick<Item, 'title' | 'prompt' | 'kind' | 'language'> & { options: { text: string }[] }
@@ -30,7 +31,8 @@ export function Student({ course }: { course: Course }) {
   const pending = useRef(new AbortController())
   const recording = useRef<MediaRecorder | null>(null)
   const localUrl = useRef('')
-  const envelope = useRef<number[]>([])
+  const visemes = useRef<Viseme[]>([])
+  const [presentation, setPresentation] = useState<AvatarSpec | null>(null)
   const starting = useRef(false)
 
   function update(value: Exam | null) { current.current = value; setExam(value) }
@@ -54,7 +56,7 @@ export function Student({ course }: { course: Course }) {
       audio.current.load()
     }
     if (localUrl.current) { URL.revokeObjectURL(localUrl.current); localUrl.current = '' }
-    envelope.current = []
+    visemes.current = []
     setAudioPaused(false)
     setActivity('idle')
     return pending.current.signal
@@ -73,6 +75,8 @@ export function Student({ course }: { course: Course }) {
     void api<Exam | null>('/exams/active').then(value => {
       if (alive && !restore.aborted && value?.course_id === course.id) update(value)
     }).catch(e => { if (alive && !restore.aborted) setError(e.message) })
+    void api<{ avatar: AvatarSpec | null }>('/courses/' + course.id + '/presentation')
+      .then(value => { if (alive) setPresentation(value.avatar) }).catch(() => { if (alive) setPresentation(null) })
     void api<{ transcript_days: number }>('/exams/policy').then(value => { if (alive) setDays(value.transcript_days) }).catch(e => { if (alive) setError(e.message) })
     return () => { alive = false; cancel(); release() }
   }, [course.id])
@@ -103,10 +107,10 @@ export function Student({ course }: { course: Course }) {
     const response = await fetch('/api/exams/' + value.id + '/speech/' + value.revision, { signal, cache: 'no-store' })
     if (!response.ok) throw new Error('Local speech is temporarily unavailable.')
     const wav = await response.blob()
-    const levels = await speechEnvelope(wav)
+    const shapes = await speechVisemes(wav)
     if (signal.aborted || !audio.current) return
     if (localUrl.current) URL.revokeObjectURL(localUrl.current)
-    envelope.current = levels
+    visemes.current = shapes
     localUrl.current = URL.createObjectURL(wav)
     const player = audio.current
     player.src = localUrl.current
@@ -324,7 +328,11 @@ export function Student({ course }: { course: Course }) {
         </form>
       </section>}
       {exam && <section className="panel examiner" lang={exam.language}>
-        {exam.input_mode === 'voice' && avatar && !final(exam.state) && <Avatar activity={activity} voiceLevel={() => envelope.current[Math.floor((audio.current?.currentTime || 0) * 50)] || 0} />}
+        {exam.input_mode === 'voice' && avatar && !final(exam.state) && <>
+          <Avatar spec={presentation} activity={activity} size={presentation?.generated ? 180 : 130}
+            viseme={() => visemeAt(visemes.current, audio.current?.currentTime || 0)} />
+          {presentation?.generated && <p className="muted ai-label">{it ? 'Avatar generato con IA' : 'AI-generated avatar'}</p>}
+        </>}
         <p className="state" role="status">{final(exam.state) ? (exam.state === 'finished' ? (it ? 'Sessione conclusa' : 'Session finished') : (it ? 'Sessione interrotta' : 'Session stopped')) : stateLabel}</p>
         <h2 ref={questionHeading} tabIndex={-1}>{exam.question || (it ? 'Riepilogo' : 'Session summary')}</h2>
         {activity === 'speaking' && <button className="secondary" onClick={toggleAudio}>

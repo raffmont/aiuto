@@ -2,7 +2,7 @@
 
 The [diagrams and schemas](diagrams.md) page shows the Compose topology, the data model, the question lifecycle, the practice-session state machine, and the evaluation and generation sequences.
 
-FastAPI serves the React/TypeScript build and API at one browser origin. PostgreSQL persists account sessions, enrollment, source versions, objective mappings, question versions, publications, audit events, jobs, and exam state. A Compose migration service applies the SQL files in a transaction. The database and llama.cpp run on an internal network and have no published ports. The application additionally has an egress network for public HTML import.
+FastAPI serves the React/TypeScript build and API at one browser origin. PostgreSQL persists account sessions, enrollment, source versions, objective mappings, question versions, publications, audit events, jobs, exam state, site settings, the email outbox, avatars and operation timings. A Compose migration service applies the SQL files in a transaction. The database, llama.cpp and the avatar generator run on an internal network and have no published ports. The application additionally has an egress network for public HTML import, OpenID Connect and SMTP.
 
 ```mermaid
 flowchart LR
@@ -14,26 +14,31 @@ flowchart LR
       maintenance["maintenance<br/>retention sweep every 30 s"]
       migrate["migrate<br/>SQL migrations (one-shot)"]
       llm["llm<br/>llama.cpp, Qwen3-8B (GPU)"]
+      avatar["avatar<br/>SDXL base 1.0, YuNet (GPU)"]
       db[("db<br/>PostgreSQL 17<br/>named volume")]
     end
     models[/".models (read-only)"/]
   end
   internet(("Public HTML<br/>source import"))
   idp(("Entra ID /<br/>Google Workspace"))
+  smtp(("SMTP server"))
   browser -- "HTTPS proxy or SSH tunnel" --> web
   web --> db
   worker --> db
   maintenance --> db
   migrate --> db
+  avatar -- "avatar jobs, portraits, heartbeat" --> db
   web -- "evaluate" --> llm
   worker -- "generate, verify" --> llm
   models -.-> llm
   models -.-> web
+  models -.-> avatar
   web -- "imports network: URL import (public IPs only)" --> internet
   web -- "imports network: OIDC code exchange" --> idp
+  web -- "imports network: outbox delivery" --> smtp
 ```
 
-*Figure 1. Compose services and networks. Only `web` publishes a port, on host loopback unless `AIUTO_BIND` selects another address. The `private` network is internal; `web` alone joins the `imports` network for public HTML import and OpenID Connect.*
+*Figure 1. Compose services and networks. Only `web` publishes a port, on host loopback unless `AIUTO_BIND` selects another address. The `private` network is internal; `web` alone joins the `imports` network for public HTML import, OpenID Connect and email.*
 
 ## Curriculum and authority
 
@@ -111,6 +116,26 @@ stateDiagram-v2
 
 *Figure 4. Practice session states in `backend/exams.py`. Every transition increments `revision`, and clients send the revision they acted on, so late audio or answers for a superseded turn are rejected with 409. Maintenance stops sessions older than two hours.*
 
+## Administration console
+
+Administrators work in a separate console with a dashboard and six sections: Settings, Accounts, Courses, Moodle integration, Computation and Analytics. The console uses the same API, session and CSRF checks as the rest of the application, and every route under `/api/admin` requires the administrator role. Each change is written to the audit log.
+
+Settings saved in the console are stored in `site_settings` and layered over the `.env` defaults, so a fresh deployment behaves as configured in `.env` until an administrator changes a section. The SMTP password is encrypted with Fernet under a key derived (HKDF-SHA256) from the database password and is never returned by the API. The console refuses to turn off password sign-in until an enabled provider is linked to an active administrator.
+
+Deletion is permanent only for records without history. An account with audit entries, jobs, practice sessions or led courses, or a course with sources, questions, jobs, sessions or enrolments, must be deactivated or archived instead. Deleting an unused course keeps its audit entries with the course reference cleared. Archived courses can be restored.
+
+Email leaves through an outbox. Request handlers insert a message, and a sender thread in `web` delivers it, retrying up to five times, and clears the body once sent. Reset and invitation links carry a random token in the URL fragment, are stored as SHA-256 hashes, expire after one hour or seven days, and work once. Setting a password through a link ends that account's other sessions.
+
+The worker and the avatar service record heartbeats in `service_status`. The web service, the worker and the evaluator record operation timings in `metrics` (speech synthesis, transcription, answer evaluation, generation steps), which the dashboard and analytics read. The web container queries `nvidia-smi` for GPU telemetry. Maintenance removes metrics, expired tokens and old outbox rows on the retention schedule.
+
+## Avatars and lip sync
+
+Each course can present a different examiner avatar and voices. Stylized 3D characters are procedural: the browser draws them with three.js from a palette and head shape. Generated avatars are portraits made by the `avatar` service with SDXL base 1.0 and the madebyollin fp16 VAE, from fixed style templates (photorealistic, cartoon, stylized 3D) and a short description of an imaginary character. The description is reduced to letters, digits and basic punctuation, so it cannot add prompt weights or sections, and a fixed negative prompt asks for a closed, neutral mouth. The YuNet face detector then locates the face, eyes and mouth. Administrators can correct the mouth position and size.
+
+The avatar service is a separate container with its own pinned Python environment (PyTorch, diffusers). It shares the GPU with the language model and the speech models, so a job starts only when no oral session is live, the queue is not paused and at least 7,000 MiB of GPU memory are free. It checks every two denoising steps and requeues the job if a session goes live or the job is canceled. It runs the model with CPU offload and VAE tiling and unloads it after five idle minutes.
+
+Lip sync runs in the browser and needs no extra model. The spoken question arrives as a WAV from Kokoro in the course voice. The page decodes it and computes three mouth weights every 10 ms: openness from the signal energy, width from high-band energy and zero-crossing rate, and roundness from low-band energy. The weights are smoothed and applied 30 ms ahead of the audio clock. On a portrait, a WebGL fragment shader warps the mouth region (jaw drop, upper-lip lift, mouth interior and teeth, width) and adds blinking. On a 3D character, the mouth mesh is scaled. Without WebGL 2, a simple animated face is shown. Students see an "AI-generated avatar" label next to generated portraits, and the portrait image is served only to members of a course that uses it.
+
 ## Institutional sign-in and privacy
 
 OpenID Connect and password sign-in both issue the existing first-party session. SSO uses authorization code flow with PKCE S256, a one-time state bound to an HttpOnly cookie, and an ID-token nonce. Microsoft uses a single Entra tenant and its user object ID. Google requires a verified ID-token hosted-domain claim and uses the OpenID Connect subject. The local account supplies all roles and enrollments. The web service exchanges the authorization code and retrieves signing keys over HTTPS. The application stores the linked identifier and discards provider tokens.
@@ -150,6 +175,9 @@ erDiagram
   accounts ||--o{ audit : "actor"
   courses o|--o{ audit : ""
   courses ||--o| fixture_seeds : "synthetic seed"
+  avatars |o--o{ courses : "presents"
+  jobs |o--o| avatars : "generates"
+  accounts ||--o{ account_tokens : "reset, invite"
 
   accounts {
     bigint id PK
@@ -165,6 +193,17 @@ erDiagram
     bigint owner FK
     boolean synthetic
     timestamptz archived_at
+    bigint avatar_id FK
+    text voice_en
+    text voice_it
+  }
+  avatars {
+    bigint id PK
+    text style
+    text origin "procedural, generated"
+    bytea image
+    jsonb mouth
+    text state "pending, ready, failed"
   }
   sources {
     bigint id PK
@@ -212,7 +251,7 @@ erDiagram
   }
 ```
 
-*Figure 5. PostgreSQL schema after migrations 001–005, simplified to the main columns. Course-scoped tables use composite `(course_id, id)` foreign keys so records cannot cross courses. A partial unique index (`exams_one_live`) admits one live practice session per deployment.*
+*Figure 5. PostgreSQL schema after migrations 001–006, simplified to the main columns. Settings, the email outbox, service heartbeats and metrics are in the fuller model in [diagrams and schemas](diagrams.md). Course-scoped tables use composite `(course_id, id)` foreign keys so records cannot cross courses. A partial unique index (`exams_one_live`) admits one live practice session per deployment.*
 
 ## Integration boundaries
 

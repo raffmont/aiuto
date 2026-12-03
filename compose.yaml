@@ -100,6 +100,26 @@ services:
         condition: service_completed_successfully
       llm:
         condition: service_healthy
+  avatar:
+    build:
+      context: .
+      dockerfile: avatar/Dockerfile
+    image: aiuto-avatar:local
+    init: true
+    read_only: true
+    restart: unless-stopped
+    gpus: all
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=512m
+    security_opt: [no-new-privileges:true]
+    environment:
+      AIUTO_DB_PASSWORD: ${AIUTO_DB_PASSWORD:?Run ./aiuto bootstrap first}
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes: [./.models:/models:ro]
+    networks: [private]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 networks:
   private:
     internal: true

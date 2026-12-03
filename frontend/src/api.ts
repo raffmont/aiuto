@@ -1,11 +1,14 @@
 export type SiteSettings = {
   name: string; tagline: string; theme: string; logo: string | null;
-  providers: Record<string, string>; password_login: boolean; controller: string; contact: string;
+  providers: Record<string, string>; password_login: boolean; password_reset: boolean; controller: string; contact: string;
   privacy_notice: string | null; accessibility_statement: string | null;
   upload_mib: number; transcript_days: number; practice_days: number; audit_days: number;
 }
 export type Actor = { id: number; username: string; role: string; csrf: string }
-export type Course = { id: number; title: string; synthetic: boolean; owner?: number; professor_ids?: number[] }
+export type Course = {
+  id: number; title: string; synthetic: boolean; owner?: number; professor_ids?: number[];
+  avatar_id?: number | null; voice_en?: string | null; voice_it?: string | null;
+}
 export type Option = { text: string; fraction: number; feedback: string }
 export type Evidence = { source_id: number; quote: string }
 export type Item = {
@@ -52,4 +55,29 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
     throw new Error(typeof error.detail === 'string' ? error.detail : 'Request failed (' + response.status + ')')
   }
   return response.json()
+}
+
+export async function download(path: string, filename: string) {
+  const response = await fetch('/api' + path)
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}))
+    throw new Error(typeof error.detail === 'string' ? error.detail : 'Download failed (' + response.status + ')')
+  }
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export async function binary(path: string, body: unknown): Promise<Blob> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (token) headers['X-CSRF-Token'] = token
+  const response = await fetch('/api' + path, { method: 'POST', headers, body: JSON.stringify(body) })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}))
+    throw new Error(typeof error.detail === 'string' ? error.detail : 'Request failed (' + response.status + ')')
+  }
+  return response.blob()
 }

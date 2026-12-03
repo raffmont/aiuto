@@ -1,6 +1,6 @@
 # User interface tour
 
-The screenshots show the seeded **synthetic** Computer Architecture course on a CPU-only verification stack. That stack ran PostgreSQL, migration, web and maintenance with no language, speech-recognition or speech-synthesis model. Model-dependent results such as generated drafts, spoken audio and scored feedback do not appear. The drafts titled "Synthetic …" came from uploading `fixtures/mixed.xml`.
+The screenshots show the seeded **synthetic** Computer Architecture course on an isolated verification stack on the reference GPU host. That stack ran PostgreSQL, migration, web with the speech models, maintenance and the avatar generator, but no language model or generation worker, so the Computation page reports those two as not responding and no generated drafts or scored feedback appear. The three generated avatars came from synthetic descriptions of imaginary characters. The drafts titled "Synthetic …" came from uploading `fixtures/mixed.xml`.
 
 To regenerate the images after a UI change, seed an isolated stack and run the capture script. It reads the fixture passwords from a private env file on stdin and does not print them.
 
@@ -14,13 +14,37 @@ The script requires the Python `playwright` package and Chromium. Set `AIUTO_BRO
 
 ![Sign-in page with password form](images/01-sign-in.png)
 
-The sign-in page shows the configured brand, tagline and any enabled institutional providers. The password form appears while `AIUTO_PASSWORD_LOGIN=true`.
+The sign-in page shows the site name, tagline and logo from **Settings**, and the institutional providers that are configured and enabled. The password form appears while password sign-in is on. When SMTP and password reset are enabled, **Forgot your password?** sends a one-hour reset link to the account's email address. Reset and invitation links open a **Choose a password** form.
 
 ## Administrator
 
-![Account and course administration](images/02-administration.png)
+Administrators get a top-bar menu with six sections and a dashboard. Each section has its own address (`#/settings`, `#/accounts` and so on), so it can be bookmarked. Review and publication of questions remain with professors. Administrators can open a course's professor workspace from **Courses**.
 
-Administrators manage accounts (display name, role, password or SSO-only, deactivation), courses, lead professors and additional professors. They also see the course workspace. Review and publication actions remain with professors.
+![Administration dashboard with session, account, question, queue, email, GPU and service metrics](images/02-admin-dashboard.png)
+
+**Dashboard** collects the main figures on one page, refreshed every 20 seconds while it is visible: live and recent sessions, scored answers, students, professors and courses, published and draft questions, the generation queue, email delivery and database size. It also shows GPU memory and utilisation, service heartbeats, spoken-turn latency over the last 24 hours and recent activity.
+
+![Settings with themes, site name, tagline and logo](images/11-admin-settings.png)
+
+**Settings** holds the appearance (theme, site name, tagline), the logo upload, the authentication mode and SMTP email. Stored settings override the `.env` defaults. Password sign-in can be turned off only while an enabled provider is linked to an active administrator. The SMTP password is stored encrypted and never shown again. **Send test** delivers a test message. Email features (password reset, account invitations, staff notifications for generation jobs) can be switched on separately.
+
+**Accounts** lists and filters users by role and status. Administrators create accounts with an optional email address and invitation, edit roles and display names, set passwords, deactivate and reactivate accounts, and link students to courses or professors to additional courses. **Delete permanently** works only for accounts with no recorded activity, led courses, jobs or practice sessions. Otherwise the message lists that history and the account should be deactivated.
+
+![Course avatar and voice selection with a live preview](images/12-admin-course-avatar-voice.png)
+
+**Courses** lists active and, optionally, archived courses. **Details** edits the title, lead professor and additional professors, archives or restores the course, and deletes it permanently only when it has no sources, questions, jobs, sessions or enrolments. **Avatar and voice** chooses the examiner avatar and the English and Italian Kokoro voices students hear in that course. **Play sample** speaks a short question through the selected avatar so the lip sync can be checked. **Workspace** opens the professor view of the course.
+
+![Avatar studio with the avatar library, the generation form and a stylized character](images/13-admin-avatar-studio.png)
+
+The **Avatar studio** tab manages the avatar library. **Generate an avatar** queues a local SDXL job for a photorealistic, cartoon or stylized 3D portrait from a short description of an imaginary character, with an optional seed. A face detector marks the mouth. The administrator can adjust the mouth position and size by dragging or with sliders and preview the result speaking. **Create a stylized character** makes a lightweight 3D character instantly, without the GPU. Avatars in use by a course cannot be deleted. Students see an "AI-generated avatar" label next to generated portraits.
+
+**Moodle integration** has three tabs. **Import and export** uploads Moodle XML into a course as drafts and downloads each course's active publications, with import and export history. **Synchronization** describes the manual exchange procedure and shows the last transfer per course. **APIs** lists the endpoints that scripts can call.
+
+![Computation with GPU, services, queue policy, local models and jobs](images/14-admin-computation.png)
+
+**Computation** shows GPU memory, utilisation and temperature from `nvidia-smi`, the processes using it, and heartbeats from the language model, generation worker, avatar generator and speech models. Administrators can pause question and avatar generation, set the avatar steps and image size, release the speech models from memory between sessions, and cancel or reprioritise queued jobs. A list shows which local model files are installed.
+
+**Analytics** has three tabs. **Performance** gives median and 95th-percentile server times for speech synthesis, transcription, answer evaluation and generation, by language and by day. **Usage** shows sessions, active students and answers per day and per course. **Logging** filters the audit log by action prefix, user and course.
 
 ## Professor
 
@@ -49,5 +73,9 @@ Administrators manage accounts (display name, role, password or SSO-only, deacti
 Students choose training or simulation, English or Italian, the number of questions, and voice or typed answers. **Written preview** shows only question text and choice text. It omits answer keys, fractions and rubrics.
 
 ![Typed practice session](images/10-student-typed-practice.png)
+
+![Spoken practice with the course's generated avatar speaking and its AI-generated label](images/15-student-spoken-avatar.png)
+
+In spoken practice the course avatar speaks the question in the course voice, moving its mouth with the audio. Generated portraits carry an "AI-generated avatar" label. **Voice only** hides the avatar.
 
 Typed practice uses the same published oral prompts, revision checks and local evaluation as voice practice. When the local model is unavailable, the answer is rejected with HTTP 503 and the question stays open for another attempt.

@@ -17,11 +17,17 @@ Follow [Installation](installation.md) to start the Compose stack and run `./aiu
 
 ## Set up the course team
 
-Sign in as an administrator and open **Account and course administration**. The **Professors** list shows display names, usernames, and inactive status. Use the account form to record an optional display name. An existing account without a display name appears under its username.
+Sign in as an administrator. The **Dashboard** opens first. Under **Accounts**, create the professor and student accounts, with an optional display name and email address. With SMTP configured under **Settings**, tick **Email an invitation** so people choose their own password. Use **Course enrollments** on a student's account to enrol them.
 
-In **Courses**, search by title and select **Manage**, or use the new-course form. Search the assignment controls by name or username. Choose one lead professor and, where appropriate, select additional professors. Save the course to apply the assignments. The course list displays the teaching team. Assigned professors can find the course in their own course selector.
+Under **Courses**, select **New course**, or search by title and select **Manage**. Choose one lead professor and, where appropriate, additional professors, then save. Assigned professors find the course in their own course selector.
 
-![Account and course administration with the professor directory and course list](images/02-administration.png)
+In the course's **Avatar and voice** tab, choose the examiner avatar and the English and Italian voices, and select **Play sample** to hear and see them. To create a new avatar, open **Avatar studio**: describe an imaginary character and choose a style to generate a portrait on the GPU, or create a stylized 3D character instantly.
+
+![Administration dashboard](images/02-admin-dashboard.png)
+
+| Course avatar and voices | Avatar studio |
+| --- | --- |
+| ![Avatar and voice tab with avatar choices, voices and a preview](images/12-admin-course-avatar-voice.png) | ![Avatar studio with the library and the generation form](images/13-admin-avatar-studio.png) |
 
 ## Prepare and publish material
 

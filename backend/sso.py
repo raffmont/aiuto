@@ -69,10 +69,19 @@ def public_origin():
 
 
 def enabled_providers():
+    """Providers configured in the deployment environment."""
     configured = {name: label for name, label in PROVIDERS.items() if provider(name)}
     if configured:
         public_origin()
     return configured
+
+
+def active_providers(conn):
+    """Configured providers that the administrator has not switched off."""
+    from .settings_store import effective
+
+    toggles = effective(conn)["auth"]["providers"]
+    return {name: label for name, label in enabled_providers().items() if toggles.get(name, True)}
 
 
 def redirect_uri(config):
@@ -121,7 +130,9 @@ def exchange(config, code, flow):
 def start(name: str, request: Request):
     same_origin(request)
     config = provider(name)
-    if not config:
+    with db() as conn:
+        active = name in active_providers(conn)
+    if not config or not active:
         raise HTTPException(404, "Sign-in provider unavailable")
     callback = redirect_uri(config)
     state, nonce, browser, verifier = (secrets.token_urlsafe(32) for _ in range(4))
@@ -150,6 +161,9 @@ def callback(name: str, request: Request, state: str = "", code: str = "", error
     browser = request.cookies.get(COOKIE, "")
     if not config or not browser or not state or len(state) > 128:
         return failed
+    with db() as conn:
+        if name not in active_providers(conn):
+            return failed
     with db() as conn:
         flow = conn.execute("""DELETE FROM sso_flows WHERE state_hash=%s AND browser_hash=%s
                                AND provider=%s AND expires_at>now() RETURNING nonce,verifier""",

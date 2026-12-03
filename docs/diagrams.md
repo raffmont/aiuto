@@ -15,12 +15,13 @@ flowchart LR
             maintenance["maintenance<br/>retention sweep every 30 s"]
             migrate["migrate<br/>one-shot SQL migrations"]
             llm["llm<br/>llama.cpp, Qwen3-8B Q4_K_M<br/>GPU"]
+            avatar["avatar<br/>SDXL base 1.0, YuNet<br/>avatar job queue, GPU"]
             db[("db<br/>PostgreSQL 17<br/>volume: database")]
         end
         models[/".models (read-only bind)"/]
         branding[/"branding (read-only bind)"/]
     end
-    internet(("Public web<br/>HTML import, OIDC providers"))
+    internet(("Public web<br/>HTML import, OIDC providers,<br/>SMTP server"))
 
     browser -- "same origin HTTP" --> proxy --> web
     browser -. "loopback, SSH tunnel or AIUTO_BIND address" .-> web
@@ -28,15 +29,17 @@ flowchart LR
     worker --> db
     maintenance --> db
     migrate --> db
+    avatar --> db
     web -- "OpenAI-compatible chat API" --> llm
     worker --> llm
     models --> web
     models --> llm
+    models --> avatar
     branding --> web
     web -- "imports network (egress)" --> internet
 ```
 
-Only `web` publishes a port, on loopback by default (`AIUTO_BIND`). PostgreSQL and llama.cpp have no published ports. `web` is the only service on the egress network, which it uses for public HTML import and the OpenID Connect token and key endpoints.
+Only `web` publishes a port, on loopback by default (`AIUTO_BIND`). PostgreSQL and llama.cpp have no published ports. `web` is the only service on the egress network, which it uses for public HTML import, the OpenID Connect token and key endpoints and the SMTP server. The `avatar` service reads its jobs from PostgreSQL and writes the finished portrait back to it, so it needs no other connection.
 
 ## Data model
 
@@ -69,10 +72,17 @@ erDiagram
     exams ||--o{ turns : "scored attempts"
     accounts ||--o{ audit : "actor"
     courses |o--o{ audit : ""
+    accounts ||--o{ account_tokens : "reset, invite"
+    avatars |o--o{ courses : "presents"
+    jobs |o--o| avatars : "generates"
+    accounts |o--o{ avatars : "created_by"
+    accounts |o--o{ site_settings : "updated_by"
+    courses |o--o{ metrics : ""
 
     accounts {
         bigint id PK
         text username UK
+        text email UK "optional"
         text display_name
         text password_hash "nullable for SSO-only"
         text role
@@ -84,6 +94,9 @@ erDiagram
         bigint owner FK
         bool synthetic
         timestamptz archived_at
+        bigint avatar_id FK
+        text voice_en
+        text voice_it
     }
     sources {
         bigint id PK
@@ -130,13 +143,58 @@ erDiagram
     }
     jobs {
         bigint id PK
-        text kind
+        text kind "generate|avatar"
+        bigint course_id FK "null for avatar"
         text state "queued|running|done|failed|canceled"
         jsonb payload
         jsonb result
         int priority
+        bool notified
+    }
+    avatars {
+        bigint id PK
+        text name
+        text style "stylized|cartoon|photorealistic"
+        text origin "procedural|generated"
+        text prompt
+        bigint seed
+        jsonb config
+        bytea image "WebP"
+        jsonb mouth
+        text state "pending|ready|failed"
+        bigint job_id FK
+    }
+    account_tokens {
+        text token_hash PK
+        bigint account_id FK
+        text purpose "reset|invite"
+        timestamptz expires_at
+        timestamptz used_at
+    }
+    site_settings {
+        text key PK
+        jsonb value
+        bigint updated_by FK
+    }
+    outbox {
+        bigint id PK
+        text kind "reset|invite|notification|test"
+        text recipient
+        text body "cleared after sending"
+        text state "queued|sent|failed"
+        int attempts
+    }
+    metrics {
+        bigint id PK
+        text kind
+        bigint course_id FK
+        text language
+        int ms
+        bool ok
     }
 ```
+
+`site_assets` holds an uploaded logo and `service_status` the heartbeats of `worker` and `avatar`. Neither is linked to other tables.
 
 Database triggers from `migrations/002.sql` make a version immutable once reviewed and allow a publication only for an approved version. A publication can change only by setting `retired_at` once. The partial unique index `exams_one_live` admits one live exam across the deployment, because the examiner and the generator share one GPU inference slot.
 
@@ -241,3 +299,43 @@ sequenceDiagram
     UI->>W: POST /courses/{cid}/jobs/{jid}/cancel
     W->>P: state = canceled (late results are discarded)
 ```
+
+## Avatar lifecycle and generation
+
+```mermaid
+stateDiagram-v2
+    [*] --> ready : stylized 3D character (procedural, drawn in the browser)
+    [*] --> pending : POST /api/admin/avatars/generate (job queued)
+    pending --> ready : SDXL portrait and detected mouth stored
+    pending --> failed : generation error or job canceled
+    failed --> pending : POST /api/admin/avatars/{aid}/retry (new job)
+    ready --> [*] : DELETE, only when no course uses it
+    failed --> [*] : DELETE
+```
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant UI as Administrator UI
+    participant W as web
+    participant P as PostgreSQL
+    participant A as avatar service
+    UI->>W: POST /admin/avatars/generate (name, style, description, seed)
+    W->>P: insert avatar (pending) and job (kind avatar, queued)
+    loop every 2 s
+        A->>P: heartbeat with GPU memory and model state
+        A->>P: claim job only if no live exam, queue not paused, 7,000 MiB GPU free
+    end
+    A->>A: load SDXL (fp16, CPU offload, VAE tiling) if not loaded
+    A->>A: denoise, checking every 2 steps for cancel or a live exam
+    alt an oral session went live
+        A->>P: job back to queued
+    else finished
+        A->>A: YuNet locates face, eyes and mouth
+        A->>P: store WebP and mouth, avatar ready, job done
+    end
+    A->>A: unload the model after 5 idle minutes
+    UI->>W: PUT /admin/courses/{cid}/presentation (avatar, voices)
+```
+
+In the student's browser, the spoken question is fetched as WAV from Kokoro with the course voice. The page derives three mouth weights (open, wide, round) every 10 ms from the audio's energy, spectral balance and zero-crossing rate, and drives a WebGL mouth warp on the portrait or the 3D character's mouth while the audio plays.

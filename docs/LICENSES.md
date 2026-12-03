@@ -8,12 +8,17 @@
 | Faster-Whisper and CTranslate2 | MIT, [Faster-Whisper source](https://github.com/SYSTRAN/faster-whisper), [CTranslate2 source](https://github.com/OpenNMT/CTranslate2) |
 | Kokoro weights and voices | Apache-2.0, [original model](https://huggingface.co/hexgrad/Kokoro-82M), [ONNX conversion release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) |
 | kokoro-onnx and ONNX Runtime | MIT, [kokoro-onnx source](https://github.com/thewh1teagle/kokoro-onnx), [ONNX Runtime source](https://github.com/microsoft/onnxruntime) |
+| Stable Diffusion XL base 1.0 (revision 462165984030d82259a11f4367a4eed129e94a7b) | CreativeML Open RAIL++-M, [model card and license](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0). The license's use restrictions (Attachment A) apply to the deployment and to generated images, and must be passed on if the model is redistributed |
+| SDXL VAE fp16 fix (revision 207b116dae70ace3637169f1ddd2434b91b3a8cd) | MIT, [madebyollin/sdxl-vae-fp16-fix](https://huggingface.co/madebyollin/sdxl-vae-fp16-fix) |
+| YuNet face detector 2023mar (revision 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310) | MIT, [OpenCV model repository](https://huggingface.co/opencv/face_detection_yunet) |
+| PyTorch 2.15, diffusers 0.43, transformers 5.25, accelerate, safetensors | BSD-3-Clause (PyTorch) and Apache-2.0, per upstream distribution metadata; pinned in `avatar/requirements.lock` |
+| OpenCV (opencv-python-headless 5.1) and Pillow | Apache-2.0 and MIT-CMU (HPND), respectively |
 | espeak-ng | GPL-3.0-or-later, [upstream](https://github.com/espeak-ng/espeak-ng) |
 | libsndfile | LGPL-2.1-or-later, [upstream](https://github.com/libsndfile/libsndfile) |
 | FastAPI, Uvicorn, Pydantic, React, Vite | MIT or BSD-3-Clause per upstream distribution metadata |
 | PyJWT and cryptography | MIT and Apache-2.0 OR BSD-3-Clause, respectively |
 | Three.js | MIT, [upstream](https://github.com/mrdoob/three.js) |
 | PostgreSQL and psycopg | PostgreSQL License and LGPL-3.0-or-later, respectively |
-| NVIDIA driver, CUDA, and cuDNN | Proprietary NVIDIA runtime exception |
+| NVIDIA driver, CUDA, and cuDNN (also the CUDA 13 wheels in the avatar image) | Proprietary NVIDIA runtime exception |
 
 The model download script pins revisions and verifies checksums. The Python and npm manifests identify the packaged dependencies. The interface uses original CSS and system fonts and does not download assets. Record an explicit license when releasing project source. Imported teaching materials retain their own licenses.

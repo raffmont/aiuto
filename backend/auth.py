@@ -46,10 +46,6 @@ def secure_cookies():
     return primary_origin().startswith("https://")
 
 
-def password_login_enabled():
-    return os.getenv("AIUTO_PASSWORD_LOGIN", "true").lower() == "true"
-
-
 def create_session(conn, request, response, actor):
     old_token = request.cookies.get("aiuto_session")
     if old_token:

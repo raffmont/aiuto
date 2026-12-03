@@ -57,6 +57,7 @@ fi
   for service in migrate maintenance worker; do
     printf '  %s: { image: "aiuto-app:%s" }\n' "$service" "$name"
   done
+  printf '  avatar: { image: "aiuto-avatar:%s" }\n' "$name"
 } > "$dir/override.yaml"
 if [ "$mode" = gpu ] && command -v nvidia-smi >/dev/null 2>&1; then
   free=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | head -n1 | tr -d ' ')

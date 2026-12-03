@@ -1,6 +1,6 @@
 # Known limitations
 
-- The spoken examiner uses turn-based HTTP with buffered WAV playback. Pipecat SmallWebRTCTransport and streaming TTS were not implemented. The Three.js avatar falls back to CSS on devices without WebGL 2.
+- The spoken examiner uses turn-based HTTP with buffered WAV playback. Pipecat SmallWebRTCTransport and streaming TTS were not implemented. The Three.js avatar falls back to a CSS face on devices without WebGL 2.
 - The candidate browser checks used a synthetic microphone, stub audio and stub answer responses. Physical microphone sessions, actual spoken feedback, audible latency and target-GPU stability still need candidate verification.
 - When the Kokoro speech assets are missing or fail to load, spoken prompts return 503. Students can read the question on screen or start typed practice.
 - There is one concurrent live exam. A voice turn can wait for an in-flight generation step.
@@ -13,3 +13,10 @@
 - The smoke, soak, generation and load checks locate the seeded course through the fixture student's enrollment. The `bank`, `generation` and `load` checks also need the fixture `professor` account on that course's teaching team. They fail with 404 if an administrator has reassigned the seed course.
 - The physical-microphone harness measures the browser from answer upload to audible playback. Upload starts 1.45 s after the participant stops speaking, and the harness cannot observe the speaker hardware delay. Operator answers about audibility are subjective.
 - Without model files (for example, on a CPU-only verification stack), typed and spoken evaluation and question audio return HTTP 503. Generation jobs stay queued until a worker with a running `llm` service is available.
+- Lip sync is derived from the synthesized audio in the browser (energy, spectral balance and zero-crossing rate), not from phonemes. Mouth shapes follow loudness and broad vowel quality. They do not render individual consonants such as closed lips for "m", "b" and "p".
+- Generated portraits animate by warping a 2D image around the detected mouth. Large head turns, profile views, hands near the face or beards covering the mouth animate less convincingly. The administrator can move and resize the mouth region, or regenerate with another seed. A portrait whose face the detector cannot find is marked failed.
+- Avatar generation needs about 7,000 MiB of free GPU memory and the SDXL files from `./aiuto models` (about 7.1 GB). On a CPU-only stack, or while the language model and speech models leave too little memory, avatar jobs wait in the queue. Stylized 3D characters need neither. One portrait at 1,024 pixels and 30 steps took 6–7 s on the reference RTX 4080 SUPER, plus about 2 s to load the model after it has been unloaded.
+- Generated images can still contain artefacts or unwanted content despite the fixed style templates and negative prompt. An administrator should look at each portrait before assigning it to a course. Descriptions must refer to imaginary characters; the Open RAIL++-M license restricts generating likenesses of real people without consent.
+- Each avatar on screen uses its own WebGL context. Browsers keep about 16 at once, so the course avatar picker can show more avatars than the browser animates when the library is very large.
+- Email is sent through one configured SMTP server. There is no bounce handling, and delivery failures are visible only on the dashboard and in the outbox count. Notifications are sent only for finished or failed question and avatar generation jobs.
+- Settings stored in the console take precedence over `.env`. Changing `AIUTO_THEME`, `AIUTO_BRAND_NAME`, `AIUTO_TAGLINE` or `AIUTO_PASSWORD_LOGIN` has no effect on a section an administrator has already saved.

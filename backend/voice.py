@@ -50,10 +50,69 @@ def transcribe(data, language):
     return " ".join(segment.text.strip() for segment in segments if segment.avg_logprob > -1.5).strip()[:4000]
 
 
-def synthesize(text, language):
+DEFAULT_VOICES = {"en": "af_heart", "it": "if_sara"}
+VOICE_FILE = "/models/kokoro/voices-v1.0.bin"
+ACCENTS = {"a": ("en", "American English"), "b": ("en", "British English"), "i": ("it", "Italian")}
+
+
+@lru_cache(maxsize=1)
+def voice_names():
+    """Voice identifiers in the Kokoro voice pack, read without loading the speech model."""
+    import numpy as np
+
+    with np.load(VOICE_FILE) as pack:
+        return tuple(sorted(pack.files))
+
+
+def voices():
+    """Kokoro voices usable for each course language, with readable labels."""
+    try:
+        names = voice_names()
+    except (OSError, ValueError):
+        return {"available": False, "en": [], "it": []}
+    result = {"available": True, "en": [], "it": []}
+    for name in names:
+        accent = ACCENTS.get(name[:1])
+        if not accent or len(name) < 4 or name[2] != "_":
+            continue
+        language, region = accent
+        gender = {"f": "female", "m": "male"}.get(name[1], "")
+        result[language].append({"id": name, "label": f"{name[3:].replace('_', ' ').title()} · {region}, {gender}",
+                                  "default": name == DEFAULT_VOICES[language]})
+    return result
+
+
+def valid_voice(name, language):
+    """True for the course default (None) or an installed voice of the language.
+    Raises VoicesUnavailable when a named voice cannot be checked because the voice pack is missing."""
+    if name is None:
+        return True
+    listed = voices()
+    if not listed["available"]:
+        raise VoicesUnavailable
+    return any(item["id"] == name for item in listed[language])
+
+
+class VoicesUnavailable(Exception):
+    pass
+
+
+def loaded():
+    return {"recognition": whisper.cache_info().currsize > 0, "synthesis": kokoro.cache_info().currsize > 0}
+
+
+def release():
+    whisper.cache_clear()
+    kokoro.cache_clear()
+
+
+def synthesize(text, language, voice=None):
     import soundfile as sf
 
-    voice, locale = ("if_sara", "it") if language == "it" else ("af_heart", "en-us")
+    locale = "it" if language == "it" else "en-us"
+    voice = voice or DEFAULT_VOICES["it" if language == "it" else "en"]
+    if voice[:1] == "b" and language == "en":
+        locale = "en-gb"
     samples, frequency = kokoro().create(text, voice=voice, speed=1.0, lang=locale)
     output = io.BytesIO()
     sf.write(output, samples, frequency, format="WAV")

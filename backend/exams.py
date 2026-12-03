@@ -1,5 +1,6 @@
 import logging
 import re
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -9,7 +10,7 @@ from psycopg import errors
 from psycopg.types.json import Jsonb
 
 from .auth import account, course_access, require
-from .db import audit, db
+from .db import audit, db, record_metric
 from .inference import evaluate
 from .privacy import TRANSCRIPT_DAYS
 from .questions import Input
@@ -179,12 +180,21 @@ def speech(eid: int, revision: int, actor: Actor):
                     text = row["feedback"][:1000] + " " + text
     if not text.strip():
         raise HTTPException(409, "Speech unavailable")
+    with db() as conn:
+        course = conn.execute("SELECT voice_en,voice_it FROM courses WHERE id=%s", (exam["course_id"],)).fetchone()
+    voice = course["voice_it"] if exam["language"] == "it" else course["voice_en"]
+    started = time.perf_counter()
     try:
-        audio = synthesize(text[:2000], exam["language"])
+        audio = synthesize(text[:2000], exam["language"], voice)
     except Exception as exc:
         logger.warning("Exam %s speech synthesis failed (%s)", eid, type(exc).__name__)
+        with db() as conn:
+            record_metric(conn, "tts", (time.perf_counter() - started) * 1000, ok=False,
+                          course_id=exam["course_id"], language=exam["language"])
         raise HTTPException(503, "Local speech synthesis unavailable. Use the written question or typed answers.") from exc
     with db() as conn:
+        record_metric(conn, "tts", (time.perf_counter() - started) * 1000, course_id=exam["course_id"],
+                      language=exam["language"])
         if get_exam(conn, actor, eid)["revision"] != revision:
             raise HTTPException(409, "This turn has changed")
     return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
@@ -210,8 +220,18 @@ def evaluate_answer(eid, exam, actor, transcript):
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (INFERENCE_LOCK,))
         if get_exam(conn, actor, eid)["revision"] != exam["revision"]:
             return session_view(conn, get_exam(conn, actor, eid))
-        result = evaluate({"transcript": transcript, "language": exam["language"], "allow_followup": count == 0,
-                           "spoken_question": exam["followup"] or item["prompt"]}, item)
+        started = time.perf_counter()
+        try:
+            result = evaluate({"transcript": transcript, "language": exam["language"], "allow_followup": count == 0,
+                               "spoken_question": exam["followup"] or item["prompt"]}, item)
+        except Exception:
+            with db() as metrics:
+                record_metric(metrics, "evaluation", (time.perf_counter() - started) * 1000, ok=False,
+                              course_id=exam["course_id"], language=exam["language"])
+            raise
+    with db() as conn:
+        record_metric(conn, "evaluation", (time.perf_counter() - started) * 1000, course_id=exam["course_id"],
+                      language=exam["language"])
     with db() as conn:
         current = get_exam(conn, actor, eid, lock=True)
         if current["revision"] != exam["revision"]:
@@ -264,7 +284,22 @@ def process_answer(eid, actor, revision, input_mode, data):
             raise HTTPException(409, "This turn is no longer accepting answers")
         exam = transition(conn, exam, "evaluating", followup=exam["followup"])
     try:
-        transcript = transcribe(data, exam["language"]) if input_mode == "voice" else data
+        if input_mode == "voice":
+            started = time.perf_counter()
+            try:
+                transcript = transcribe(data, exam["language"])
+            except HTTPException:
+                raise
+            except Exception:
+                with db() as conn:
+                    record_metric(conn, "transcription", (time.perf_counter() - started) * 1000, ok=False,
+                                  course_id=exam["course_id"], language=exam["language"])
+                raise
+            with db() as conn:
+                record_metric(conn, "transcription", (time.perf_counter() - started) * 1000,
+                              course_id=exam["course_id"], language=exam["language"])
+        else:
+            transcript = data
         return evaluate_answer(eid, exam, actor, transcript)
     except Exception as exc:
         with db() as conn:

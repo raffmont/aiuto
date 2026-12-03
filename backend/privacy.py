@@ -24,7 +24,7 @@ def export_personal_data(actor: Actor):
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         user = actor["id"]
         report = {
-            "account": conn.execute("SELECT id,username,display_name,role FROM accounts WHERE id=%s",
+            "account": conn.execute("SELECT id,username,display_name,email,role FROM accounts WHERE id=%s",
                                     (user,)).fetchone(),
             "identities": conn.execute("""SELECT provider,tenant,subject FROM sso_identities WHERE actor=%s
                                          ORDER BY provider,tenant""", (user,)).fetchall(),

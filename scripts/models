@@ -8,6 +8,9 @@ root = pathlib.Path(".models")
 qwen = "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/"
 whisper = "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/"
 kokoro = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+sdxl = "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/462165984030d82259a11f4367a4eed129e94a7b/"
+sdxl_vae = "https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/207b116dae70ace3637169f1ddd2434b91b3a8cd/"
+yunet = "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/"
 assets = [
     (qwen, "Qwen3-8B-Q4_K_M.gguf", "", "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"),
     (whisper, "model.bin", "whisper", "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da"),
@@ -17,6 +20,26 @@ assets = [
     (whisper, "vocabulary.json", "whisper", "0adcd01e7c237205d593b707e66dd5d7bc785d2d"),
     (kokoro, "kokoro-v1.0.onnx", "kokoro", "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"),
     (kokoro, "voices-v1.0.bin", "kokoro", "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
+    # Avatar generation: SDXL base 1.0 (CreativeML Open RAIL++-M) in fp16, with the fp16-safe VAE (MIT).
+    (sdxl, "model_index.json", "sdxl", "6cc5138ddb67e9309c9b4e058e33e52087f1d215"),
+    (sdxl, "scheduler/scheduler_config.json", "sdxl", "e5bc8421e047838523be7acfb6720f167f7382f6"),
+    (sdxl, "text_encoder/config.json", "sdxl", "cde352ada4bb95fdad2fc503b8121257cef215a6"),
+    (sdxl, "text_encoder/model.fp16.safetensors", "sdxl", "660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd"),
+    (sdxl, "text_encoder_2/config.json", "sdxl", "da1848b5ed17b676f021578838f12c4023b86379"),
+    (sdxl, "text_encoder_2/model.fp16.safetensors", "sdxl", "ec310df2af79c318e24d20511b601a591ca8cd4f1fce1d8dff822a356bcdb1f4"),
+    (sdxl, "tokenizer/merges.txt", "sdxl", "76e821f1b6f0a9709293c3b6b51ed90980b3166b"),
+    (sdxl, "tokenizer/special_tokens_map.json", "sdxl", "2c2130b544c0c5a72d5d00da071ba130a9800fb2"),
+    (sdxl, "tokenizer/tokenizer_config.json", "sdxl", "2e8612a429492973fe60635b3f44a28b065cfac0"),
+    (sdxl, "tokenizer/vocab.json", "sdxl", "469be27c5c010538f845f518c4f5e8574c78f7c8"),
+    (sdxl, "tokenizer_2/merges.txt", "sdxl", "76e821f1b6f0a9709293c3b6b51ed90980b3166b"),
+    (sdxl, "tokenizer_2/special_tokens_map.json", "sdxl", "ae0c5be6f35217e51c4c000fd325d8de0294e99c"),
+    (sdxl, "tokenizer_2/tokenizer_config.json", "sdxl", "a8438e020c4497a429240d6b89e0bf9a6e2ffa92"),
+    (sdxl, "tokenizer_2/vocab.json", "sdxl", "469be27c5c010538f845f518c4f5e8574c78f7c8"),
+    (sdxl, "unet/config.json", "sdxl", "c8714c90f0e2409156da42781954416cb7df36af"),
+    (sdxl, "unet/diffusion_pytorch_model.fp16.safetensors", "sdxl", "83e012a805b84c7ca28e5646747c90a243c65c8ba4f070e2d7ddc9d74661e139"),
+    (sdxl_vae, "config.json", "sdxl/vae", "a0fc2b4620b60f1e599418c4de1c3d5e45db875a"),
+    (sdxl_vae, "diffusion_pytorch_model.safetensors", "sdxl/vae", "1b909373b28f2137098b0fd9dbc6f97f8410854f31f84ddc9fa04b077b0ace2c"),
+    (yunet, "face_detection_yunet_2023mar.onnx", "yunet", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
 ]
 
 

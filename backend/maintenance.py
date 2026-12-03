@@ -19,6 +19,11 @@ def sweep(conn):
                     WHERE transcript_expires IS NOT NULL AND (%s=0 OR transcript_expires<=now())""",
                  (TRANSCRIPT_DAYS,))
     conn.execute("DELETE FROM audit WHERE at<=now()-%s*interval '1 day'", (AUDIT_DAYS,))
+    conn.execute("DELETE FROM account_tokens WHERE expires_at<=now()-interval '1 day'")
+    # One-time links never outlive their token. Delivery records are kept for 30 days without content.
+    conn.execute("UPDATE outbox SET body=NULL WHERE body IS NOT NULL AND created_at<=now()-interval '7 days'")
+    conn.execute("DELETE FROM outbox WHERE created_at<=now()-interval '30 days'")
+    conn.execute("DELETE FROM metrics WHERE at<=now()-%s*interval '1 day'", (min(AUDIT_DAYS, 90),))
 
 
 def main():

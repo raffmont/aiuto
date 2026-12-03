@@ -1,5 +1,43 @@
 # AIuto acceptance report
 
+## Administration console, course avatars and voices, 3 December 2026
+
+### Changes
+
+The administrator interface became a console with a dashboard and six top-bar sections: Settings (theme, name, tagline, logo, authentication mode, SMTP), Accounts (with email, invitations, course links and deletion of unused accounts), Courses (restore, deletion of unused courses, avatar and voice per course, avatar studio), Moodle integration, Computation (GPU telemetry, services, queue policy, models, jobs) and Analytics (performance, usage, audit log). Migration 006 adds stored settings, the logo, account email and one-time tokens, the email outbox, avatars, course presentation, service heartbeats and metrics. A new `avatar` service generates portraits with SDXL base 1.0 and locates the mouth with YuNet. Lip sync runs in the browser from the synthesized audio.
+
+### Defects found during verification and fixed
+
+- The avatar picker drew each character at 130 px inside an 84 px card, overlapping its label (CSS).
+- A voice preview or course voice change without the voice pack returned 422 "Choose an installed voice" instead of 503 with the install command. Regression test `test_voice_checks_answer_503_when_the_voice_pack_is_missing`.
+- Every avatar job failed with `AttributeError`: diffusers 0.43 has no `StableDiffusionXLPipeline.enable_vae_tiling`. Tiling is now enabled on the VAE. Regression test `test_pipeline_setup_uses_the_diffusers_043_interface`. Unexpected failures are now logged with a traceback, and the unload message names its reason.
+- A cartoon prompt produced a full-figure image whose face was 21 % of the height, too small to animate. The cartoon template now asks for a close-up, and the service crops any portrait whose face is small to head and shoulders before locating the mouth. Regression tests `test_small_faces_are_reframed_to_head_and_shoulders` and `test_reframing_stays_inside_the_image`.
+- A job that started with 7 GB free failed with `OutOfMemoryError` when another host process took GPU memory during generation. Out-of-memory now returns the job to the queue, where it waits for free memory again, and fails it after three attempts. Regression test `test_out_of_memory_requeues_the_avatar_job_before_failing_it`.
+- The portrait shader drew a faint line across the whole image at mouth height while the mouth was closed, and the open mouth was a hard-edged rectangle wider than the lips with a bright teeth band. The opening is now lens-shaped, closed at the corners, with a shaded interior and softer teeth, and a closed mouth leaves the image untouched. Checked visually on rendered states (closed, three openings, wide, round) for each style.
+- Site names and taglines with line breaks would have made every email fail, because email headers cannot contain them. They are now stored on one line. Test assertion added to `test_appearance_requires_a_listed_theme_and_a_name`.
+- Display fixes: job table headers wrapping mid-word, the avatar service's "waiting for GPU memory" shown in the healthy colour, utilization shown as "0 / 100 %", and "1 students".
+
+### Results on the isolated CPU stack (macOS, synthetic data)
+
+Project `aiuto-admincheck` on loopback port 18792, CPU mode, image `aiuto-app:admincheck`. `./aiuto test` passed 45 tests. A browser walkthrough as the synthetic administrator opened all six sections and the dashboard, saved a student's course enrollment from Accounts, and opened every tab of Courses, Moodle integration and Analytics. Without models, the Computation page listed every model file as missing. The voice preview returned 422 there before the fix; the 503 answer afterwards is covered by the regression test, not by a browser run. An endpoint probe (synthetic accounts and courses) checked settings validation, the sign-in lockout guard, SMTP password handling, deletion refusals with history, invitations and resets, and role checks on the `/api/admin` routes.
+
+### Results on the reference GPU host (synthetic data)
+
+`./aiuto models` downloaded and verified the pinned SDXL base 1.0, fp16 VAE and YuNet files into the live checkout's `.models` (6.7 GB for SDXL). A separate checkout ran the isolated project `aiuto-avcheck` on loopback port 18793 with db, migrate, web (GPU, speech models), maintenance and avatar, without its own language model or worker. Images: `aiuto-app:avcheck` `sha256:b20b02634786ac244b9c2de54b205805ef5880947d4171fc464e5a9c41bb69c7`, `aiuto-avatar:avcheck` `sha256:9d215900c674219096c64358a23c5faf1d9cd90aa05e1707235f5ff5c3673605`. `./aiuto test` passed 45 tests there.
+
+- Generation: photorealistic, cartoon and stylized 3D portraits from synthetic descriptions of imaginary characters were each generated at 1024 px and 30 steps in 6–7 s on the RTX 4080 SUPER, after about 2 s to load the model. YuNet found the face in each, with detector confidence 0.81–0.91. The model unloaded five minutes after the last job, leaving a 308 MiB CUDA context.
+- Memory guard: while another user's training process held 7.4–9 GB of the GPU, the service reported "waiting for GPU memory" and started nothing. The queued jobs ran once the memory was free. One job that started just before another process took memory failed with `OutOfMemoryError`, which led to the requeue fix above.
+- Lip-sync analysis on real Kokoro output (`af_heart`, `am_adam`, `if_sara`; synthetic sample sentences), using the bundled frontend code in Node: mouth opening correlated 0.80–0.88 with the signal level, lagged it by 10 ms (shown 30 ms early, so it leads by about 20 ms), stayed near closed in silence (mean opening 0.04–0.12) and closed 1.8–2.8 times per second.
+- Lip sync in Chrome (`tests/browser_lipsync.py`, fake microphone, [evidence](evidence/lipsync-gpu.jsonl)): with the generated photorealistic avatar and the course voices (English default, Italian `im_nicola`), the mouth region changed on 66 % (English) and 63 % (Italian) of frames while the question was spoken and on none of the frames afterwards, at 60 frames per second. The "AI-generated avatar" label was shown. With the procedural Amber examiner, 71 % of speaking frames changed and none of the silent ones changed except one, and no label was shown. Every speech request returned 200.
+- Screenshots in `docs/images/` were recaptured from this stack with `scripts/screenshots.py`. All 14 Mermaid diagrams in the README, `architecture.md` and `diagrams.md` parsed and rendered with Mermaid 11.6.0 in Chrome.
+
+### Not verified
+
+- Email delivery through a real SMTP server. The outbox, token handling and the test-message route were exercised without a reachable server.
+- Microsoft and Google sign-in toggles against real providers; only the lockout guard was tested.
+- Lip sync with a physical microphone and speaker, and perceived naturalness by human viewers. The browser check measures mouth movement against the speaking state, not perceived synchrony.
+- Avatar generation while the live stack's language model is answering. On the reference host both fit only while the speech models and other workloads leave at least 7 GB free.
+
 ## Public address and tunnel origins, 3 December 2026
 
 With `AIUTO_ORIGIN=http://193.205.230.76:8270`, a sign-in through an SSH tunnel at `http://localhost:8270` returned 403 "Invalid request origin", so voice practice was unreachable on the reference host. `AIUTO_ORIGIN` now accepts a comma-separated list. Sign-in and authenticated changes are accepted from any listed origin. The first origin still decides the Secure cookie attribute and the SSO redirect URI, and the smoke and load harnesses send it.

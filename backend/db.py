@@ -27,6 +27,18 @@ def audit(conn, actor, course, action, **details):
     )
 
 
+def record_metric(conn, kind, ms, *, ok=True, course_id=None, language=None):
+    """Store one timing sample for the administrator's performance analytics. No content is recorded."""
+    conn.execute("INSERT INTO metrics(kind,course_id,language,ms,ok) VALUES (%s,%s,%s,%s,%s)",
+                 (kind, course_id, language, max(0, int(ms)), ok))
+
+
+def heartbeat(conn, name, **details):
+    conn.execute("""INSERT INTO service_status(name,details) VALUES (%s,%s)
+                    ON CONFLICT (name) DO UPDATE SET details=excluded.details,updated_at=now()""",
+                 (name, Jsonb(details)))
+
+
 def migrate():
     with db() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(506792)")
