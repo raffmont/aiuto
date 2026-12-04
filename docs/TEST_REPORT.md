@@ -47,12 +47,22 @@ For comparison, with Kokoro on the CPU (same host, earlier image, [13 English tu
 
 NF-04 status: not met. Moving Kokoro to the GPU removed about 0.4 s at the median and 1.3 s at p95. The 1.5 s target is still missed by about 0.6–0.7 s. The server's share (about 1.75–1.87 s) is now the 0.7 s end-of-speech wait, transcription and the language model's evaluation. Delivery through TURN/TCP over the SSH tunnel and Chrome's jitter buffer add about 0.35 s.
 
+### Deployment to the reference host
+
+On 4 December 2026 at 14:48 CET, with no active exam session and no queued or running job, the live checkout was updated from `7eae71f` to `17939bc` with `git pull --ff-only` (umask 0002). Before the update, a custom-format `pg_dump` (32 table-data entries in `pg_restore --list`) and a copy of `.env` were stored in a mode-700 directory, and the running images were tagged `aiuto-app:rollback-20261204-1448` (`sha256:d5f840b2…`) and `aiuto-avatar:rollback-20261204-1448` (`sha256:96245a36…`). `.env`, `.models`, `branding/` and the database volume were kept. No model files changed, so `./aiuto models` was not needed.
+
+`./aiuto bootstrap` added `AIUTO_TURN_PASSWORD` to the existing `.env` and rebuilt the images (`aiuto-app:local` `sha256:af5246e2a7bcef8bc4ed0f55fd9c6d768d82127794ae4b634f9888f5ad8a11bf`; `aiuto-avatar:local` unchanged). After `./aiuto start`, all services were running, including the new `turn` relay, and `./aiuto test` passed 80 tests (3 skipped). Checks that create no records: the live examiner reported no unavailability reason. Kokoro loaded with the CUDA provider and synthesized an English and an Italian sentence (2,041 ms for the first, including CUDA initialization, then 93 ms). The relay's TCP port 3478 accepted a connection from outside the host, and the web page answered 200. No session was started on the live stack.
+
+Because `AIUTO_BIND=0.0.0.0`, the relay port 3478 (TCP and UDP) is published on all interfaces, like the web port. It accepts only time-limited credentials from the web service and may relay only to the internal `media` network. Students reaching the site through the SSH tunnel also need `-L 3478:localhost:3478`. The page is plain HTTP, so a browser microphone works only through the tunnel to `localhost`.
+
+To roll back, remove the `turn` container with `docker compose rm -sf turn` (the older Compose file does not define it), tag both rollback images as `:local`, check out `7eae71f` and start without rebuilding. The database schema did not change, so the dump is needed only if data must be restored.
+
 ### Not verified
 
 - A physical microphone and a real person's speech in either language (FR-14); the browser used an injected synthetic stream.
 - Relay over UDP and through an HTTPS reverse proxy; every call here used TURN/TCP over an SSH tunnel.
 - Several simultaneous calls, and a spoken turn while an avatar job holds GPU memory.
-- Deployment to the reference host; the live deployment was not changed.
+- A spoken session on the live deployment; it was checked without creating records.
 
 ## Avatars from uploaded pictures and custom voices, 3 December 2026
 
