@@ -1,10 +1,13 @@
 import base64
 import io
+import logging
 import os
 import re
 from functools import lru_cache
 
 from fastapi import HTTPException
+
+logger = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
@@ -16,11 +19,57 @@ def whisper():
                         cpu_threads=4, local_files_only=True)
 
 
+KOKORO_MODEL = "/models/kokoro/kokoro-v1.0.onnx"
+KOKORO_GPU_BYTES = 2 * 1024 * 1024 * 1024  # 1.5 GiB was too small for some long sentences
+
+
+def kokoro_providers(available, device=None):
+    """ONNX Runtime providers for Kokoro: CUDA first when requested and present, always with the CPU as fallback.
+    The heuristic convolution search avoids a slow benchmark for every new sentence length. The CUDA memory pool
+    grows only as needed and stops at KOKORO_GPU_BYTES, so it cannot take the memory Faster-Whisper needs."""
+    device = device or os.getenv("AIUTO_TTS_DEVICE", "cuda")
+    if device == "cuda" and "CUDAExecutionProvider" in available:
+        options = {"cudnn_conv_algo_search": "HEURISTIC", "arena_extend_strategy": "kSameAsRequested",
+                   "gpu_mem_limit": str(KOKORO_GPU_BYTES)}
+        return [("CUDAExecutionProvider", options), "CPUExecutionProvider"]
+    return ["CPUExecutionProvider"]
+
+
+def kokoro_session(device=None):
+    import onnxruntime
+
+    onnxruntime.set_default_logger_severity(3)  # Errors only; graph-placement and kernel warnings are expected.
+    options = onnxruntime.SessionOptions()
+    options.log_severity_level = 3
+    providers = kokoro_providers(onnxruntime.get_available_providers(), device)
+    if providers[0] == "CPUExecutionProvider":
+        return onnxruntime.InferenceSession(KOKORO_MODEL, sess_options=options, providers=providers)
+
+    class Shrinking(onnxruntime.InferenceSession):
+        """Returns the CUDA pool's free blocks after every run. Sentence lengths vary, so a pool that keeps its
+        blocks fragments until it reaches its limit and synthesis fails."""
+
+        def run(self, output_names, input_feed, run_options=None):
+            run_options = run_options or onnxruntime.RunOptions()
+            run_options.add_run_config_entry("memory.enable_memory_arena_shrinkage", "gpu:0")
+            return super().run(output_names, input_feed, run_options)
+
+    return Shrinking(KOKORO_MODEL, sess_options=options, providers=providers)
+
+
 @lru_cache(maxsize=1)
 def kokoro():
     from kokoro_onnx import Kokoro
 
-    return Kokoro("/models/kokoro/kokoro-v1.0.onnx", "/models/kokoro/voices-v1.0.bin")
+    return Kokoro.from_session(kokoro_session(), VOICE_FILE)
+
+
+@lru_cache(maxsize=1)
+def kokoro_cpu():
+    from kokoro_onnx import Kokoro
+
+    return Kokoro.from_session(kokoro_session("cpu"), VOICE_FILE)
+
 
 
 def transcribe(data, language):
@@ -36,7 +85,7 @@ def transcribe(data, language):
                 for output in resampler.resample(frame):
                     chunk = output.to_ndarray().reshape(-1)
                     length += len(chunk)
-                    if length > 16000 * 45:
+                    if length > 16000 * ANSWER_LIMIT_SECONDS:
                         raise HTTPException(422, "Answer exceeds 45 seconds")
                     chunks.append(chunk)
             # Flush samples buffered by the resampler so the end of the answer is kept.
@@ -47,9 +96,59 @@ def transcribe(data, language):
         raise HTTPException(422, "Could not read the audio") from exc
     if length < 4000:
         return ""
-    segments, _ = whisper().transcribe(np.concatenate(chunks), language=language, vad_filter=True,
+    return transcribe_samples(np.concatenate(chunks), language)
+
+
+ANSWER_LIMIT_SECONDS = 45
+
+
+def transcribe_samples(samples, language):
+    """Transcript of mono float32 speech at 16 kHz. Answers shorter than a quarter second count as silence."""
+    if len(samples) < 4000:
+        return ""
+    segments, _ = whisper().transcribe(samples[:16000 * ANSWER_LIMIT_SECONDS], language=language, vad_filter=True,
                                        beam_size=1, condition_on_previous_text=False)
     return " ".join(segment.text.strip() for segment in segments if segment.avg_logprob > -1.5).strip()[:4000]
+
+
+SENTENCE_END = re.compile(r"(?<=[.!?;:])\s+")
+
+
+def sentences(text, shortest=40, first=60):
+    """Text split at sentence ends for streaming synthesis. Later pieces shorter than `shortest` characters are
+    joined to the one before. The first piece stays short so speech starts quickly: a first sentence longer than
+    `first` characters is split after its first comma that leaves at least 20 characters on each side."""
+    pieces = [piece.strip() for piece in SENTENCE_END.split(text.strip()) if piece.strip()]
+    result = []
+    for piece in pieces:
+        if len(result) > 1 and len(piece) < shortest:
+            result[-1] += " " + piece
+        else:
+            result.append(piece)
+    if result and len(result[0]) > first:
+        cut = result[0].find(", ", 20)
+        if 0 < cut < len(result[0]) - 20:
+            result[0:1] = [result[0][:cut + 1], result[0][cut + 2:]]
+    return result
+
+
+def speech_samples(text, language, voice, custom, rate):
+    """Mono float32 speech for one sentence at `rate`, re-voiced when a custom voice applies. If conversion fails,
+    the sentence is spoken in the base voice and the second value names the problem."""
+    problem = None
+    if custom is not None:
+        try:
+            if "unavailable" in custom:
+                raise ConverterUnavailable(custom["unavailable"])
+            samples, frequency = kokoro_samples(text, language, custom["base"])
+            converted = convert(resample(samples, frequency, CONVERTER_RATE), custom["source"], custom["target"],
+                                custom["tau"])
+            return resample(converted, CONVERTER_RATE, rate), None
+        except ConverterUnavailable as exc:
+            problem = str(exc)
+            voice = custom["base"]
+    samples, frequency = kokoro_samples(text, language, voice)
+    return resample(samples, frequency, rate), problem
 
 
 DEFAULT_VOICES = {"en": "af_heart", "it": "if_sara"}
@@ -106,6 +205,7 @@ def loaded():
 def release():
     whisper.cache_clear()
     kokoro.cache_clear()
+    kokoro_cpu.cache_clear()
 
 
 def kokoro_samples(text, language, voice=None):
@@ -113,7 +213,15 @@ def kokoro_samples(text, language, voice=None):
     voice = voice or DEFAULT_VOICES["it" if language == "it" else "en"]
     if voice[:1] == "b" and language == "en":
         locale = "en-gb"
-    return kokoro().create(text, voice=voice, speed=1.0, lang=locale)
+    engine = kokoro()
+    try:
+        return engine.create(text, voice=voice, speed=1.0, lang=locale)
+    except Exception as exc:
+        if engine.sess.get_providers()[0] == "CPUExecutionProvider":
+            raise
+        # A failed GPU run (usually memory taken by other models) is spoken more slowly on the CPU, not lost.
+        logger.warning("Speech synthesis on the GPU failed (%s); using the CPU", type(exc).__name__)
+        return kokoro_cpu().create(text, voice=voice, speed=1.0, lang=locale)
 
 
 def wav(samples, rate):

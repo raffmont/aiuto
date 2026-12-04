@@ -1,0 +1,54 @@
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "transport", "transport": "live"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 0, "warmup": true, "response_ms": 2296, "server_response_ms": 1840, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 1, "warmup": false, "response_ms": 2262, "server_response_ms": 1846, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 2, "warmup": false, "response_ms": 2033, "server_response_ms": 1650, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 3, "warmup": false, "response_ms": 2120, "server_response_ms": 1719, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 4, "warmup": false, "response_ms": 2469, "server_response_ms": 1761, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 5, "warmup": false, "response_ms": 2395, "server_response_ms": 1856, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 6, "warmup": false, "response_ms": 2096, "server_response_ms": 1685, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 7, "warmup": false, "response_ms": 2124, "server_response_ms": 1737, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 8, "warmup": false, "response_ms": 2077, "server_response_ms": 1706, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 9, "warmup": false, "response_ms": 2264, "server_response_ms": 1869, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 10, "warmup": false, "response_ms": 2127, "server_response_ms": 1724, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 11, "warmup": false, "response_ms": 2080, "server_response_ms": 1713, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 12, "warmup": false, "response_ms": 2395, "server_response_ms": 1705, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 13, "warmup": false, "response_ms": 2272, "server_response_ms": 1865, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 14, "warmup": false, "response_ms": 2100, "server_response_ms": 1707, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 15, "warmup": false, "response_ms": 2105, "server_response_ms": 1725, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 16, "warmup": false, "response_ms": 2107, "server_response_ms": 1749, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 17, "warmup": false, "response_ms": 2233, "server_response_ms": 1857, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 18, "warmup": false, "response_ms": 2004, "server_response_ms": 1646, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 19, "warmup": false, "response_ms": 2140, "server_response_ms": 1726, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 20, "warmup": false, "response_ms": 2100, "server_response_ms": 1771, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 21, "warmup": false, "response_ms": 2246, "server_response_ms": 1890, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 22, "warmup": false, "response_ms": 2091, "server_response_ms": 1717, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 23, "warmup": false, "response_ms": 2121, "server_response_ms": 1746, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 24, "warmup": false, "response_ms": 2190, "server_response_ms": 1796, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 25, "warmup": false, "response_ms": 2136, "server_response_ms": 1775, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 26, "warmup": false, "response_ms": 2179, "server_response_ms": 1766, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 27, "warmup": false, "response_ms": 2155, "server_response_ms": 1755, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 28, "warmup": false, "response_ms": 2129, "server_response_ms": 1770, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 29, "warmup": false, "response_ms": 2159, "server_response_ms": 1802, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 30, "warmup": false, "response_ms": 2097, "server_response_ms": 1725, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "spoken_repeat", "response_ms": 1305}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "barge_in", "interrupt_ms": 630, "state": "Listening", "examiner_was_audible": true, "examiner_audible_at_barge_in": true}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "silence", "notice": ["No speech detected. Try again."], "state": "Listening"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "reconnect", "transport": "live"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "stop", "state": "Session stopped", "audio_after_stop": false}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "summary", "response": {"n": 30, "median_ms": 2128, "p95_ms": 2395, "max_ms": 2469}, "interrupt": {"n": 1, "median_ms": 630, "p95_ms": 630, "max_ms": 630}}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "transport", "transport": "live"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 0, "warmup": true, "response_ms": 2068, "server_response_ms": 1674, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "spoken_repeat", "response_ms": 1245}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "barge_in", "interrupt_ms": 567, "state": "Listening", "examiner_was_audible": true, "examiner_audible_at_barge_in": true}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "silence", "notice": ["No speech detected. Try again."], "state": "Listening"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "reconnect", "transport": "live"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "stop", "state": "Session stopped", "audio_after_stop": false}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "summary", "response": {"n": 0}, "interrupt": {"n": 1, "median_ms": 567, "p95_ms": 567, "max_ms": 567}}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "transport", "transport": "live"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 0, "warmup": true, "response_ms": 2065, "server_response_ms": 1689, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "spoken_repeat", "response_ms": 1293}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "barge_in", "interrupt_ms": 565, "state": "Listening", "examiner_was_audible": true, "examiner_audible_at_barge_in": true}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "silence", "notice": ["No speech detected. Try again."], "state": "Listening"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "reconnect", "transport": "live"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "stop", "state": "Session stopped", "audio_after_stop": false}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "summary", "response": {"n": 0}, "interrupt": {"n": 1, "median_ms": 565, "p95_ms": 565, "max_ms": 565}}

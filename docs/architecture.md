@@ -2,14 +2,14 @@
 
 The [diagrams and schemas](diagrams.md) page shows the Compose topology, the data model, the question lifecycle, the practice-session state machine, and the evaluation and generation sequences.
 
-FastAPI serves the React/TypeScript build and API at one browser origin. PostgreSQL persists account sessions, enrollment, source versions, objective mappings, question versions, publications, audit events, jobs, exam state, site settings, the email outbox, avatars and operation timings. A Compose migration service applies the SQL files in a transaction. The database, llama.cpp and the avatar generator run on an internal network and have no published ports. The application additionally has an egress network for public HTML import, OpenID Connect and SMTP.
+FastAPI serves the React/TypeScript build and API at one browser origin. PostgreSQL persists account sessions, enrollment, source versions, objective mappings, question versions, publications, audit events, jobs, exam state, site settings, the email outbox, avatars and operation timings. A Compose migration service applies the SQL files in a transaction. The database, llama.cpp and the avatar generator run on an internal network and have no published ports. The `turn` relay publishes one port for the examiner's audio and reaches only the `web` service, on a separate internal `media` network. The application additionally has an egress network for public HTML import, OpenID Connect and SMTP.
 
 ```mermaid
 flowchart LR
   browser["Browser<br/>React UI, microphone, playback"]
   subgraph host["Docker host (AIUTO_BIND:AIUTO_PORT, default 127.0.0.1)"]
     subgraph private["private network (internal, no egress)"]
-      web["web<br/>FastAPI + built UI<br/>Faster-Whisper, Kokoro"]
+      web["web<br/>FastAPI + built UI<br/>Pipecat, Silero VAD<br/>Faster-Whisper, Kokoro"]
       worker["worker<br/>generation queue"]
       maintenance["maintenance<br/>retention sweep every 30 s"]
       migrate["migrate<br/>SQL migrations (one-shot)"]
@@ -18,12 +18,15 @@ flowchart LR
       voice["voice<br/>OpenVoice V2 converter (GPU)"]
       db[("db<br/>PostgreSQL 17<br/>named volume")]
     end
+    turn["turn<br/>coturn relay (media network)"]
     models[/".models (read-only)"/]
   end
   internet(("Public HTML<br/>source import"))
   idp(("Entra ID /<br/>Google Workspace"))
   smtp(("SMTP server"))
   browser -- "HTTPS proxy or SSH tunnel" --> web
+  browser -- "WebRTC audio, AIUTO_TURN_PORT (TCP/UDP)" --> turn
+  turn -- "media network (internal)" --> web
   web --> db
   worker --> db
   maintenance --> db
@@ -41,7 +44,7 @@ flowchart LR
   web -- "imports network: outbox delivery" --> smtp
 ```
 
-*Figure 1. Compose services and networks. Only `web` publishes a port, on host loopback unless `AIUTO_BIND` selects another address. The `private` network is internal; `web` alone joins the `imports` network for public HTML import, OpenID Connect and email.*
+*Figure 1. Compose services and networks. `web` and `turn` publish ports, on host loopback unless `AIUTO_BIND` selects another address. The `private` and `media` networks are internal; `web` alone joins the `imports` network for public HTML import, OpenID Connect and email, and `turn` reaches the host through its own `edge` network.*
 
 ## Curriculum and authority
 
@@ -84,7 +87,13 @@ stateDiagram-v2
 
 ## Practice sessions
 
-The oral examiner uses browser microphone capture and HTTP audio uploads, with local Silero VAD through Faster-Whisper. Kokoro returns synthesized WAV to the browser. If synthesis fails, the speech request returns HTTP 503 and the written question remains available for typed practice. Audio decoding flushes the resampler so the end of an answer reaches the recogniser. The browser controls playback and capture, while the server authorizes transitions and applies revision checks. The optional Three.js avatar follows playback amplitude and uses a CSS fallback when WebGL 2 is unavailable. Transcript text exists in process during evaluation and is persisted only when retention is configured and the student consents. For graded turns, the server validates every criterion and computes the total. If the model leaves coaching blank, the server uses the validated rubric to identify a criterion to review. A clarification request returns to the question without creating a score. Aggregate rubric scores and feedback are stored for formative use. Default retention is zero days for the transcript. The software does not persist raw audio.
+The spoken examiner streams. The browser opens one WebRTC call per session (`POST /api/exams/{eid}/live`), with the microphone as its only track and a data channel for commands and state. The web process answers with Pipecat 1.17's SmallWebRTCTransport (aiortc) and runs one pipeline per call: WebRTC input, Silero VAD, an exam conductor (`backend/live_voice.py`) and WebRTC output. Audio cannot travel directly between the browser and the web container, which is reachable only on its private networks, so the browser is told to use only the `turn` relay (coturn) on `AIUTO_TURN_PORT`. The relay forwards only to the internal `media` network shared with `web`, and the credentials it accepts are derived per session from `AIUTO_TURN_PASSWORD` and expire after four hours.
+
+The conductor follows the session state machine below. It speaks the question, then switches the session to `listening`. Silero VAD marks the start and end of the student's answer (`AIUTO_VAD_STOP_SECS` of silence, 0.7 s by default). The answer audio, with 0.4 s from before speech was detected, is transcribed by Faster-Whisper in memory; if the student speaks again during transcription, the answer continues. The transcript then goes through the same checks and evaluation as recorded answers (`process_answer`). Kokoro (ONNX Runtime, on the GPU unless `AIUTO_TTS_DEVICE=cpu` or no GPU is usable; Silero VAD stays on the CPU) speaks the reply one sentence at a time, converted when the course has a custom voice, and each sentence is sent as soon as it is synthesized. Speaking while the examiner talks interrupts it (barge-in) and starts listening; the queued speech is discarded at once. Every step carries the generation it started in, and each interruption, command or state change from elsewhere starts a new one, so late transcripts, evaluations and speech are dropped. Each database step re-checks the sign-in, the student role, course access and the session revision. Every two seconds the conductor re-reads the session and follows changes made through the HTTP controls or another tab; it ends the call when the session stops or the sign-in ends. Data-channel messages are limited to four commands (`sync`, `interrupt`, `submit`, `pause`).
+
+When the call cannot be set up (no relay secret, missing speech models, `AIUTO_VOICE_TRANSPORT=http`, a relay the browser cannot reach), the page says so and uses recorded answers instead: the browser records each answer, ends it after about 1.45 s of quiet, uploads it to `POST /api/exams/{eid}/answer` and plays the reply as a WAV from `GET /api/exams/{eid}/speech/{revision}`. Audio decoding flushes the resampler so the end of an answer reaches the recogniser. If synthesis fails, speech requests return HTTP 503 and the written question remains available for typed practice.
+
+The optional Three.js avatar follows the examiner's voice and uses a CSS fallback when WebGL 2 is unavailable. Transcript text exists in process during evaluation and is persisted only when retention is configured and the student consents. For graded turns, the server validates every criterion and computes the total. If the model leaves coaching blank, the server uses the validated rubric to identify a criterion to review. A clarification request returns to the question without creating a score. Aggregate rubric scores and feedback are stored for formative use. Default retention is zero days for the transcript. The software does not persist raw audio, and Pipecat's log output is limited to warnings so that no content is logged.
 
 ```mermaid
 stateDiagram-v2
@@ -139,7 +148,7 @@ The avatar service is a separate container with its own pinned Python environmen
 
 Custom voices use the OpenVoice V2 tone colour converter in the `voice` service, a small HTTP service on the private network that runs from the avatar image and keeps the 131 MB converter loaded on the GPU. Its network code is copied from OpenVoice (MIT) into `backend/openvoice/`, with relative imports as the only change; the watermarking and text front end of OpenVoice are not used. When a custom voice is created, the web service decodes and trims the samples and the converter's reference encoder averages a 256-value speaker embedding over 10-second pieces; only the embedding is stored. The Kokoro base voices are measured once from a calibration sentence (`voice_bases`), and the closest one per language becomes the custom voice's base. For each spoken question, Kokoro speaks in the base voice, the web service resamples it to 22,050 Hz and the converter maps it from the base voice's embedding to the speaker's. If the converter fails, the base voice is played and the failure is recorded.
 
-Lip sync runs in the browser and needs no extra model. The spoken question arrives as a WAV from Kokoro in the course voice. The page decodes it and computes three mouth weights every 10 ms: openness from the signal energy, width from high-band energy and zero-crossing rate, and roundness from low-band energy. The weights are smoothed and applied 30 ms ahead of the audio clock. On a portrait, a WebGL fragment shader warps the mouth region (jaw drop, upper-lip lift, mouth interior and teeth, width) and adds blinking. On a 3D character, the mouth mesh is scaled. Without WebGL 2, a simple animated face is shown. Students see an "AI-generated avatar" label next to generated or redrawn portraits, "Photo animated by AI" next to uploaded pictures and a note when the voice is a custom voice. The portrait image is served only to members of a course that uses it.
+Lip sync runs in the browser and needs no extra model. The page computes three mouth weights from the examiner's voice: openness from the signal energy, width from high-band energy and zero-crossing rate, and roundness from low-band energy. With the streaming examiner, the weights come from the received audio on every animation frame, so they follow the sound rather than lead it. With recorded answers, the spoken question arrives as a WAV that the page analyses every 10 ms in advance, and the smoothed weights are applied 30 ms ahead of the audio clock. On a portrait, a WebGL fragment shader warps the mouth region (jaw drop, upper-lip lift, mouth interior and teeth, width) and adds blinking. On a 3D character, the mouth mesh is scaled. Without WebGL 2, a simple animated face is shown. Students see an "AI-generated avatar" label next to generated or redrawn portraits, "Photo animated by AI" next to uploaded pictures and a note when the voice is a custom voice. The portrait image is served only to members of a course that uses it.
 
 ## Institutional sign-in and privacy
 

@@ -10,7 +10,7 @@ flowchart LR
     proxy["Optional HTTPS reverse proxy<br/>(institutional)"]
     subgraph host["Docker host (AIUTO_BIND:AIUTO_PORT, default 127.0.0.1)"]
         subgraph private["private network (internal: true)"]
-            web["web<br/>FastAPI + built UI<br/>Faster-Whisper STT, Kokoro TTS<br/>GPU"]
+            web["web<br/>FastAPI + built UI<br/>Pipecat WebRTC, Silero VAD<br/>Faster-Whisper STT, Kokoro TTS<br/>GPU"]
             worker["worker<br/>generation queue"]
             maintenance["maintenance<br/>retention sweep every 30 s"]
             migrate["migrate<br/>one-shot SQL migrations"]
@@ -19,6 +19,9 @@ flowchart LR
             voice["voice<br/>OpenVoice V2 tone colour converter<br/>HTTP on port 8090, GPU"]
             db[("db<br/>PostgreSQL 17<br/>volume: database")]
         end
+        subgraph media["media network (internal: true, AIUTO_MEDIA_PREFIX.0/24)"]
+            turn["turn<br/>coturn 4.10 TURN relay<br/>AIUTO_TURN_PORT TCP/UDP"]
+        end
         models[/".models (read-only bind)"/]
         branding[/"branding (read-only bind)"/]
     end
@@ -26,6 +29,8 @@ flowchart LR
 
     browser -- "same origin HTTP" --> proxy --> web
     browser -. "loopback, SSH tunnel or AIUTO_BIND address" .-> web
+    browser -- "WebRTC audio and data channel<br/>(relay only, edge network)" --> turn
+    turn -- "relays only to the media network" --> web
     web --> db
     worker --> db
     maintenance --> db
@@ -42,7 +47,7 @@ flowchart LR
     web -- "imports network (egress)" --> internet
 ```
 
-Only `web` publishes a port, on loopback by default (`AIUTO_BIND`). PostgreSQL and llama.cpp have no published ports. `web` is the only service on the egress network, which it uses for public HTML import, the OpenID Connect token and key endpoints and the SMTP server. The `avatar` service reads its jobs from PostgreSQL and writes the finished portrait back to it, so it needs no other connection. The `voice` service has no database access: `web` sends it audio and speaker embeddings and receives embeddings or converted audio.
+`web` publishes the application port and `turn` the relay port, both on loopback by default (`AIUTO_BIND`). The relay joins a separate `edge` network to publish its port and the internal `media` network, which it shares only with `web`; it refuses to relay to any other address. PostgreSQL and llama.cpp have no published ports. `web` is the only service on the egress network, which it uses for public HTML import, the OpenID Connect token and key endpoints and the SMTP server. The `avatar` service reads its jobs from PostgreSQL and writes the finished portrait back to it, so it needs no other connection. The `voice` service has no database access: `web` sends it audio and speaker embeddings and receives embeddings or converted audio.
 
 ## Data model
 
@@ -243,13 +248,13 @@ Reviewed content is never modified in place. Editing creates a new draft whose `
 ```mermaid
 stateDiagram-v2
     [*] --> ready: POST /courses/{cid}/exams
-    ready --> listening: listen (voice)
+    ready --> listening: listen (voice, after the question,<br/>on barge-in or Speak now)
     asking --> listening: listen (voice)
     follow_up --> listening: listen (voice)
     ready --> evaluating: text answer
     asking --> evaluating: text answer
     follow_up --> evaluating: text answer
-    listening --> evaluating: audio answer
+    listening --> evaluating: recorded or streamed answer
     evaluating --> listening: no speech, or local failure (voice)
     evaluating --> asking: clarification, spoken "repeat",<br/>or local failure (text)
     evaluating --> follow_up: first attempt and model asks a follow-up
@@ -272,7 +277,39 @@ stateDiagram-v2
 
 `follow_up` is stored as `follow-up`. Every transition increments `revision`. Speech, answers and controls carry the revision they were issued for, and the server rejects or discards stale ones. Training returns feedback after each scored turn. Simulation releases feedback when the session is finished.
 
-## Answer evaluation sequence
+## Streamed spoken turn
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant T as turn (coturn)
+    participant W as web (Pipecat pipeline)
+    participant P as PostgreSQL
+    participant S as Faster-Whisper
+    participant L as llama.cpp
+    participant K as Kokoro
+    B->>W: GET /exams/{eid}/live (ICE settings, 4 h TURN credentials)
+    B->>W: POST /exams/{eid}/live (SDP offer, microphone track, data channel)
+    W-->>B: SDP answer, then Opus audio both ways through T
+    B->>W: data channel: sync
+    W->>P: check sign-in, course access, read session (revision r)
+    W->>K: speak the question sentence by sentence
+    W-->>B: audio, then after the last sentence set listening (r+1)
+    Note over B,W: speaking now interrupts the examiner (barge-in)
+    W->>W: Silero VAD: speech, then AIUTO_VAD_STOP_SECS of silence
+    W->>S: transcribe the answer in memory (≤ 45 s)
+    W->>P: process_answer(r+1, transcript): evaluating (r+2)
+    W->>L: evaluate (same prompt and checks as recorded answers)
+    W->>P: recheck revision, insert turn, transition
+    W-->>B: data channel: session view
+    W->>K: feedback or next question, first sentence first
+    W-->>B: audio
+```
+
+Each step carries the generation it started in; an interruption, a command or a change made elsewhere (checked every two seconds) starts a new generation, and late results are dropped. If the student speaks again while the answer is being transcribed, the answer continues. When the call cannot be set up, the page falls back to the recorded-answer sequence below.
+
+## Recorded answer evaluation sequence
 
 ```mermaid
 sequenceDiagram

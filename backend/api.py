@@ -29,13 +29,14 @@ from .db import audit, db
 from .ingestion import REMOTE_HTML_LIMIT, UPLOAD_LIMIT, UPLOAD_MIB, extract, public_html
 from .questions import Blankless, Input
 from .exams import router as exams
+from .live_voice import router as live_voice
 from .privacy import router as privacy
 from .site_config import router as site_config, settings, validate_environment
 from .sso import router as sso
 
 app = FastAPI(title="AIuto", docs_url=None, redoc_url=None, openapi_url=None)
 validate_environment()  # Fail early on an invalid deployment configuration.
-for router in (administration, admin_console, avatars, voice_studio, exams, mail, privacy, site_config, sso):
+for router in (administration, admin_console, avatars, voice_studio, exams, live_voice, mail, privacy, site_config, sso):
     app.include_router(router)
 
 

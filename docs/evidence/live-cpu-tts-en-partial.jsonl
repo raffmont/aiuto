@@ -1,0 +1,15 @@
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "transport", "transport": "live"}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 0, "warmup": true, "response_ms": 2901, "server_response_ms": 2492, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 1, "warmup": false, "response_ms": 3807, "server_response_ms": 3428, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 2, "warmup": false, "response_ms": 2429, "server_response_ms": 2054, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 3, "warmup": false, "response_ms": 2526, "server_response_ms": 2134, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 4, "warmup": false, "response_ms": 2470, "server_response_ms": 2111, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 5, "warmup": false, "response_ms": 2374, "server_response_ms": 1992, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 6, "warmup": false, "response_ms": 2547, "server_response_ms": 2165, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 7, "warmup": false, "response_ms": 3738, "server_response_ms": 3353, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 8, "warmup": false, "response_ms": 2418, "server_response_ms": 2019, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 9, "warmup": false, "response_ms": 3690, "server_response_ms": 3304, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 10, "warmup": false, "response_ms": 2537, "server_response_ms": 2129, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 11, "warmup": false, "response_ms": 2501, "server_response_ms": 2100, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 12, "warmup": false, "response_ms": 2465, "server_response_ms": 2105, "error": null}
+{"data": "synthetic seed course, injected synthetic speech", "language": "en", "check": "response", "turn": 13, "warmup": false, "response_ms": 2727, "server_response_ms": 2098, "error": null}

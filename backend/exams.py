@@ -1,6 +1,7 @@
 import logging
 import re
 import time
+import unicodedata
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -152,41 +153,49 @@ def advance(conn, exam):
     return transition(conn, exam, "finished")
 
 
+def spoken_text(conn, exam):
+    """What the examiner says in the current state: the question or clarification, training feedback before a
+    follow-up or the next question, or the simulation summary. Raises 409 when nothing is to be said."""
+    eid = exam["id"]
+    if exam["state"] == "next" or exam["state"] == "finished":
+        if exam["mode"] == "training" and exam["state"] == "next":
+            row = conn.execute("""SELECT feedback FROM turns WHERE exam_id=%s AND position=%s
+                                  ORDER BY attempt DESC LIMIT 1""", (eid, exam["position"])).fetchone()
+            text = row["feedback"] if row else ""
+        elif exam["state"] == "finished":
+            rows = conn.execute("SELECT feedback FROM turns WHERE exam_id=%s ORDER BY position,attempt", (eid,)).fetchall()
+            text = " ".join(row["feedback"] for row in rows)[:2000]
+        else:
+            raise HTTPException(409, "Speech unavailable")
+    else:
+        item = question(conn, exam)
+        if not item:
+            raise HTTPException(409, "No question available")
+        text = exam["followup"] or item["prompt"]
+        if exam["mode"] == "training" and exam["state"] == "follow-up":
+            row = conn.execute("""SELECT feedback FROM turns WHERE exam_id=%s AND position=%s
+                                  ORDER BY attempt DESC LIMIT 1""", (eid, exam["position"])).fetchone()
+            if row:
+                text = row["feedback"][:1000] + " " + text
+    if not text.strip():
+        raise HTTPException(409, "Speech unavailable")
+    return text[:2000]
+
+
 @router.get("/exams/{eid}/speech/{revision}")
 def speech(eid: int, revision: int, actor: Actor):
     with db() as conn:
         exam = get_exam(conn, actor, eid)
         if exam["input_mode"] != "voice" or exam["revision"] != revision or exam["state"] == "stopped":
             raise HTTPException(409, "This turn has changed")
-        if exam["state"] == "next" or exam["state"] == "finished":
-            if exam["mode"] == "training" and exam["state"] == "next":
-                row = conn.execute("""SELECT feedback FROM turns WHERE exam_id=%s AND position=%s
-                                      ORDER BY attempt DESC LIMIT 1""", (eid, exam["position"])).fetchone()
-                text = row["feedback"]
-            elif exam["state"] == "finished":
-                rows = conn.execute("SELECT feedback FROM turns WHERE exam_id=%s ORDER BY position,attempt", (eid,)).fetchall()
-                text = " ".join(row["feedback"] for row in rows)[:2000]
-            else:
-                raise HTTPException(409, "Speech unavailable")
-        else:
-            item = question(conn, exam)
-            if not item:
-                raise HTTPException(409, "No question available")
-            text = exam["followup"] or item["prompt"]
-            if exam["mode"] == "training" and exam["state"] == "follow-up":
-                row = conn.execute("""SELECT feedback FROM turns WHERE exam_id=%s AND position=%s
-                                      ORDER BY attempt DESC LIMIT 1""", (eid, exam["position"])).fetchone()
-                if row:
-                    text = row["feedback"][:1000] + " " + text
-    if not text.strip():
-        raise HTTPException(409, "Speech unavailable")
+        text = spoken_text(conn, exam)
     started = time.perf_counter()
     try:
         with db() as conn:
             course = conn.execute("SELECT voice_en,voice_it FROM courses WHERE id=%s", (exam["course_id"],)).fetchone()
             voice, custom = resolve_voice(conn, course["voice_it"] if exam["language"] == "it" else course["voice_en"],
                                           exam["language"])
-        audio, problem = speak(text[:2000], exam["language"], voice, custom)
+        audio, problem = speak(text, exam["language"], voice, custom)
         if problem:
             logger.warning("Exam %s custom voice unavailable; using its base voice", eid)
             with db() as conn:
@@ -216,9 +225,9 @@ def evaluate_answer(eid, exam, actor, transcript):
             current = transition(conn, current, "listening", followup=current["followup"])
             return dict(session_view(conn, current), notice="Nessuna risposta rilevata." if exam["language"] == "it"
                         else "No speech detected. Try again.")
-        if exam["input_mode"] == "voice" and re.fullmatch(r"\s*(stop|ferma|basta|interrompi)([.!?])?\s*", transcript, flags=re.I):
+        if exam["input_mode"] == "voice" and spoken_command(transcript) == "stop":
             return session_view(conn, transition(conn, current, "stopped"))
-        if exam["input_mode"] == "voice" and re.fullmatch(r"\s*(repeat|repeat please|ripeti|puoi ripetere)([.!?])?\s*", transcript, flags=re.I):
+        if exam["input_mode"] == "voice" and spoken_command(transcript) == "repeat":
             return session_view(conn, transition(conn, current, "asking", followup=current["followup"]))
         count = conn.execute("SELECT count(*) AS n FROM turns WHERE exam_id=%s AND position=%s",
                              (eid, current["position"])).fetchone()["n"]
@@ -282,7 +291,27 @@ def text_answer(eid: int, data: TextAnswer, actor: Actor):
     return process_answer(eid, actor, data.revision, "text", text)
 
 
-def process_answer(eid, actor, revision, input_mode, data):
+SPOKEN_COMMANDS = {
+    "stop": {"stop", "ferma", "basta", "interrompi"},
+    "repeat": {"repeat", "repeat please", "please repeat", "repeat the question", "can you repeat", "could you repeat",
+               "ripeti", "ripeti per favore", "per favore ripeti", "ripeti la domanda", "puoi ripetere",
+               "puoi ripetere la domanda", "potresti ripetere",
+               # Faster-Whisper writes a lone Italian "ripeti" as "Repetì" without the audio before speech.
+               "repeti"},
+}
+
+
+def spoken_command(transcript):
+    """The command a whole transcript says, ignoring case, accents and punctuation; None for anything else, so an
+    answer that merely contains a command word is still evaluated."""
+    text = unicodedata.normalize("NFKD", transcript).encode("ascii", "ignore").decode().lower()
+    words = " ".join(re.sub(r"[^a-z']+", " ", text).split())
+    return next((name for name, phrases in SPOKEN_COMMANDS.items() if words in phrases), None)
+
+
+def process_answer(eid, actor, revision, input_mode, data, transcript=None):
+    """Evaluate an answer for the turn at `revision`. Voice answers arrive as encoded audio (`data`) or, from the
+    streaming examiner, already transcribed (`transcript`)."""
     with db() as conn:
         exam = get_exam(conn, actor, eid, lock=True)
         accepted = {"listening"} if input_mode == "voice" else {"ready", "asking", "follow-up"}
@@ -290,7 +319,9 @@ def process_answer(eid, actor, revision, input_mode, data):
             raise HTTPException(409, "This turn is no longer accepting answers")
         exam = transition(conn, exam, "evaluating", followup=exam["followup"])
     try:
-        if input_mode == "voice":
+        if transcript is not None:
+            pass
+        elif input_mode == "voice":
             started = time.perf_counter()
             try:
                 transcript = transcribe(data, exam["language"])

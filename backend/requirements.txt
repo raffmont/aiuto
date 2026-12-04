@@ -14,4 +14,12 @@ kokoro-onnx==0.4.9
 soundfile==0.13.1
 nvidia-cublas-cu12==12.8.4.1
 nvidia-cudnn-cu12==9.8.0.87
+# Kokoro on the GPU: requirements-gpu.lock replaces the CPU build of ONNX Runtime 1.26.0 (the last CUDA 12 build).
+onnxruntime==1.26.0
+nvidia-cuda-runtime-cu12==12.8.90
+nvidia-cuda-nvrtc-cu12==12.8.93
+nvidia-cufft-cu12==11.3.3.83
+nvidia-curand-cu12==10.3.9.90
 requests==2.32.5
+pipecat-ai==1.17.0
+aiortc==1.14.0

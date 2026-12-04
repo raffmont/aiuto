@@ -13,6 +13,7 @@ x-app: &application
     AIUTO_AUDIT_DAYS: ${AIUTO_AUDIT_DAYS:-365}
     AIUTO_TRANSCRIPT_DAYS: ${AIUTO_TRANSCRIPT_DAYS:-0}
     AIUTO_STT_DEVICE: ${AIUTO_STT_DEVICE:-cuda}
+    AIUTO_TTS_DEVICE: ${AIUTO_TTS_DEVICE:-cuda}
     AIUTO_ADMIN_PASSWORD: ${AIUTO_ADMIN_PASSWORD:-}
     AIUTO_PROFESSOR_PASSWORD: ${AIUTO_PROFESSOR_PASSWORD:-}
     AIUTO_STUDENT_PASSWORD: ${AIUTO_STUDENT_PASSWORD:-}
@@ -76,6 +77,14 @@ services:
       AIUTO_PRIVACY_CONTACT: ${AIUTO_PRIVACY_CONTACT:-}
       AIUTO_PRIVACY_NOTICE_URL: ${AIUTO_PRIVACY_NOTICE_URL:-}
       AIUTO_ACCESSIBILITY_STATEMENT_URL: ${AIUTO_ACCESSIBILITY_STATEMENT_URL:-}
+      # Streaming examiner (WebRTC through the turn service). The browser reaches the relay on AIUTO_TURN_PORT.
+      AIUTO_VOICE_TRANSPORT: ${AIUTO_VOICE_TRANSPORT:-webrtc}
+      AIUTO_TURN_PASSWORD: ${AIUTO_TURN_PASSWORD:-}
+      AIUTO_TURN_HOST: ${AIUTO_TURN_HOST:-}
+      AIUTO_TURN_PORT: ${AIUTO_TURN_PORT:-3478}
+      AIUTO_VAD_STOP_SECS: ${AIUTO_VAD_STOP_SECS:-0.7}
+      AIUTO_VOICE_BARGE_IN: ${AIUTO_VOICE_BARGE_IN:-true}
+      AIUTO_LIVE_SESSIONS: ${AIUTO_LIVE_SESSIONS:-4}
       NVIDIA_DRIVER_CAPABILITIES: compute,utility
     depends_on:
       migrate:
@@ -83,7 +92,7 @@ services:
     volumes:
       - ./.models:/models:ro
       - ./branding:/branding:ro
-    networks: [private, imports]
+    networks: [private, imports, media]
     ports:
       - "${AIUTO_BIND:-127.0.0.1}:${AIUTO_PORT:-8780}:8000"
     healthcheck:
@@ -141,9 +150,52 @@ services:
       interval: 5s
       timeout: 4s
       retries: 24
+  turn:
+    # TURN relay for the streaming examiner's WebRTC audio. Browsers connect to it on one TCP/UDP port; it relays only
+    # to addresses on the media network (the web service), with credentials the web service derives per session.
+    image: coturn/coturn:4.10.0-alpine@sha256:9b5db8e011848c903ebbeaa9b88e77f2dc4438db10e0891971e11ac354b84fce
+    init: true
+    read_only: true
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=4m
+      - /var/lib/coturn:rw,nosuid,nodev,size=4m
+    security_opt: [no-new-privileges:true]
+    environment:
+      AIUTO_TURN_PASSWORD: ${AIUTO_TURN_PASSWORD:-}
+      AIUTO_MEDIA_PREFIX: ${AIUTO_MEDIA_PREFIX:-172.30.199}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ -z "$$AIUTO_TURN_PASSWORD" ]; then
+          echo "AIUTO_TURN_PASSWORD is empty: run ./aiuto bootstrap, then ./aiuto start." >&2
+          exec sleep infinity
+        fi
+        umask 077
+        printf 'static-auth-secret=%s\n' "$$AIUTO_TURN_PASSWORD" > /tmp/turnserver.conf
+        exec turnserver -c /tmp/turnserver.conf --use-auth-secret --realm=aiuto --listening-port=3478 \
+          --relay-ip="$$AIUTO_MEDIA_PREFIX.254" --min-port=49152 --max-port=49251 \
+          --denied-peer-ip=0.0.0.0-255.255.255.255 --denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff \
+          --allowed-peer-ip="$$AIUTO_MEDIA_PREFIX.1-$$AIUTO_MEDIA_PREFIX.253" \
+          --no-multicast-peers --no-cli --no-tls --no-dtls --fingerprint --stale-nonce=600 \
+          --user-quota=4 --total-quota=40 --max-bps=256000 --no-software-attribute --log-file=stdout --simple-log
+    networks:
+      edge: {}
+      media:
+        ipv4_address: ${AIUTO_MEDIA_PREFIX:-172.30.199}.254
+    ports:
+      - "${AIUTO_BIND:-127.0.0.1}:${AIUTO_TURN_PORT:-3478}:3478/tcp"
+      - "${AIUTO_BIND:-127.0.0.1}:${AIUTO_TURN_PORT:-3478}:3478/udp"
 networks:
   private:
     internal: true
   imports: {}
+  edge: {}
+  media:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${AIUTO_MEDIA_PREFIX:-172.30.199}.0/24
 volumes:
   database:

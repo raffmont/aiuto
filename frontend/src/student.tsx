@@ -4,6 +4,8 @@ import { api } from './api'
 import type { Course, Exam, Item } from './api'
 import { Avatar, speechVisemes, visemeAt } from './avatar'
 import type { AvatarSpec, Viseme } from './avatar'
+import { LiveExaminer } from './live'
+import type { LiveEvent } from './live'
 
 type PlayState = 'idle' | 'speaking' | 'listening' | 'evaluating'
 type Written = Pick<Item, 'title' | 'prompt' | 'kind' | 'language'> & { options: { text: string }[] }
@@ -35,6 +37,10 @@ export function Student({ course }: { course: Course }) {
   const [presentation, setPresentation] = useState<AvatarSpec | null>(null)
   const [customVoice, setCustomVoice] = useState<{ en: boolean; it: boolean }>({ en: false, it: false })
   const starting = useRef(false)
+  // Streaming examiner (WebRTC). `recorded` is set when it is unavailable, and spoken turns then use recorded answers.
+  const live = useRef<LiveExaminer | null>(null)
+  const recorded = useRef(false)
+  const [responseMs, setResponseMs] = useState<number | null>(null)
 
   function update(value: Exam | null) { current.current = value; setExam(value) }
 
@@ -48,7 +54,7 @@ export function Student({ course }: { course: Course }) {
   function cancel() {
     pending.current.abort()
     pending.current = new AbortController()
-    if (audio.current) {
+    if (audio.current && !live.current) {
       audio.current.onended = null
       audio.current.onplaying = null
       audio.current.onpause = null
@@ -63,7 +69,13 @@ export function Student({ course }: { course: Course }) {
     return pending.current.signal
   }
 
+  function closeLive() {
+    live.current?.close()
+    live.current = null
+  }
+
   function release() {
+    closeLive()
     microphone.current?.getTracks().forEach(track => track.stop())
     microphone.current = null
     if (context.current) void context.current.close()
@@ -101,6 +113,44 @@ export function Student({ course }: { course: Course }) {
     }
     if (!context.current) context.current = new AudioContext()
     await context.current.resume()
+  }
+
+  function onLive(event: LiveEvent) {
+    if (event.type === 'exam') {
+      update(event.exam)
+      if (final(event.exam.state) && event.exam.state !== 'finished') closeLive()
+    } else if (event.type === 'activity') {
+      setActivity(event.activity === 'transcribing' ? 'listening' : event.activity)
+      if (event.activity === 'listening') setNotice('')
+    } else if (event.type === 'notice') setNotice(event.notice)
+    else if (event.type === 'error') setError(event.detail)
+    else if (event.type === 'timing') setResponseMs(event.response_ms)
+    else if (event.type === 'closed') {
+      const value = current.current
+      live.current?.close(false)
+      live.current = null
+      setActivity('idle')
+      if (value && !final(value.state)) {
+        setNotice(value.language === 'it' ? 'Connessione audio persa. Premi Ripeti / riprendi.' : 'Audio connection lost. Press Repeat / resume.')
+      } else release()
+    }
+  }
+
+  /** Opens the streaming examiner for the exam. Returns false, with a notice, when spoken turns must use recorded answers. */
+  async function connectLive(value: Exam, signal: AbortSignal) {
+    if (live.current) return true
+    if (recorded.current || !microphone.current || !context.current || !audio.current) return false
+    try {
+      const examiner = await LiveExaminer.connect(value.id, microphone.current, audio.current, context.current, onLive, signal)
+      if (signal.aborted) { examiner.close(); return true }
+      live.current = examiner
+      return true
+    } catch (reason) {
+      if (signal.aborted) throw reason
+      recorded.current = true
+      setNotice((value.language === 'it' ? 'Risposte registrate: ' : 'Using recorded answers: ') + (reason as Error).message)
+      return false
+    }
   }
 
   async function play(value: Exam, signal: AbortSignal, done?: () => void) {
@@ -224,6 +274,11 @@ export function Student({ course }: { course: Course }) {
       if (signal.aborted) return
       focusQuestion.current = true
       update(value)
+      recorded.current = false
+      if (value.input_mode === 'voice' && await connectLive(value, signal)) {
+        if (!signal.aborted) live.current?.send('sync')
+        return
+      }
       await renderTurn(value, signal)
     } catch (reason) { if (!signal.aborted && !current.current) release(); showError(reason, signal) }
     finally { starting.current = false; setBusy(false) }
@@ -243,11 +298,23 @@ export function Student({ course }: { course: Course }) {
         return
       }
       if (value.input_mode === 'voice') await enableMic(signal)
+      if (live.current && action === 'interrupt') { live.current.send('interrupt'); return }
       // The server can advance while a browser request is canceled, so recover its current revision first.
       const server = await api<Exam>('/exams/' + value.id, 'GET', undefined, signal)
       if (signal.aborted) return
       update(server)
-      if (final(server.state)) { await renderTurn(server, signal); return }
+      if (final(server.state)) { closeLive(); await renderTurn(server, signal); return }
+      if (value.input_mode === 'voice' && await connectLive(server, signal)) {
+        if (signal.aborted) return
+        if (action === 'interrupt') { live.current?.send('interrupt'); return }
+        if (action === 'resume' && (server.state === 'next' || server.state === 'evaluating')) { live.current?.send('sync'); return }
+        const command = action === 'resume' ? 'repeat' : action
+        const next = await api<Exam>('/exams/' + server.id + '/control', 'POST', { action: command, revision: server.revision }, signal)
+        if (signal.aborted) return
+        update(next)
+        live.current?.send('sync')
+        return
+      }
       if (action === 'resume' && server.state === 'next') { await renderTurn(server, signal); return }
       if (action === 'interrupt' && server.state === 'next') { await renderTurn(server, signal); return }
       if (action === 'interrupt' && ['ready', 'asking', 'listening', 'follow-up'].includes(server.state)) {
@@ -286,6 +353,11 @@ export function Student({ course }: { course: Course }) {
 
   const it = exam?.language === 'it'
   function toggleAudio() {
+    if (live.current) {
+      // A live voice cannot be paused in place: pausing stops it, resuming repeats the turn from the start.
+      if (audioPaused) { setAudioPaused(false); live.current.send('sync') } else { setAudioPaused(true); live.current.send('pause') }
+      return
+    }
     const player = audio.current
     const signal = pending.current.signal
     if (!player?.src) return
@@ -332,13 +404,14 @@ export function Student({ course }: { course: Course }) {
       {exam && <section className="panel examiner" lang={exam.language}>
         {exam.input_mode === 'voice' && avatar && !final(exam.state) && <>
           <Avatar spec={presentation} activity={activity} size={presentation?.generated ? 180 : 130}
-            viseme={() => visemeAt(visemes.current, audio.current?.currentTime || 0)} />
+            viseme={() => live.current ? live.current.viseme() : visemeAt(visemes.current, audio.current?.currentTime || 0)} />
         </>}
         {exam.input_mode === 'voice' && !final(exam.state) && <AiLabel avatar={avatar ? presentation?.label : null}
           voice={customVoice[exam.language === 'it' ? 'it' : 'en']} it={it} />}
-        <p className="state" role="status">{final(exam.state) ? (exam.state === 'finished' ? (it ? 'Sessione conclusa' : 'Session finished') : (it ? 'Sessione interrotta' : 'Session stopped')) : stateLabel}</p>
+        <p className="state" role="status" data-transport={exam.input_mode === 'voice' ? (live.current ? 'live' : 'recorded') : undefined}
+          data-response-ms={responseMs ?? undefined}>{final(exam.state) ? (exam.state === 'finished' ? (it ? 'Sessione conclusa' : 'Session finished') : (it ? 'Sessione interrotta' : 'Session stopped')) : stateLabel}</p>
         <h2 ref={questionHeading} tabIndex={-1}>{exam.question || (it ? 'Riepilogo' : 'Session summary')}</h2>
-        {activity === 'speaking' && <button className="secondary" onClick={toggleAudio}>
+        {(activity === 'speaking' || (live.current && audioPaused)) && <button className="secondary" onClick={toggleAudio}>
           {audioPaused ? (it ? 'Riprendi audio' : 'Resume audio') : (it ? 'Metti in pausa audio' : 'Pause audio')}
         </button>}
         {exam.input_mode === 'text' && ['ready', 'asking', 'follow-up'].includes(exam.state) &&
@@ -358,7 +431,10 @@ export function Student({ course }: { course: Course }) {
             <button className="secondary" onClick={() => void control('interrupt')}>{it ? 'Parla ora' : 'Speak now'}</button>
           </>}
           {exam.state === 'next' && <button onClick={() => void control('next')}>{it ? 'Continua' : 'Continue'}</button>}
-          {activity === 'listening' && <button className="secondary" onClick={() => { if (recording.current?.state === 'recording') recording.current.stop() }}>
+          {activity === 'listening' && <button className="secondary" onClick={() => {
+            if (live.current) live.current.send('submit')
+            else if (recording.current?.state === 'recording') recording.current.stop()
+          }}>
             {it ? 'Invia risposta' : 'Submit answer'}
           </button>}
           <button className="secondary" onClick={() => void control('stop')}>{it ? 'Interrompi sessione' : 'Stop session'}</button>

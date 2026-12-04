@@ -21,6 +21,23 @@ with Path(".env").open("x") as stream:
             line += token_urlsafe(27)
         print(line, file=stream)
 PY
+    else
+      # Add settings introduced after this .env was written; generate their passwords. Existing values are kept.
+      python3 - <<'PY'
+from pathlib import Path
+from secrets import token_urlsafe
+env = Path(".env")
+present = {line.split("=", 1)[0] for line in env.read_text().splitlines() if "=" in line}
+added = []
+for line in Path(".env.example").read_text().splitlines():
+    key = line.split("=", 1)[0]
+    if "=" in line and key not in present:
+        added.append(line + token_urlsafe(27) if line.endswith("_PASSWORD=") else line)
+if added:
+    text = env.read_text()
+    env.write_text(text + ("" if text.endswith("\n") or not text else "\n") + "\n".join(added) + "\n")
+    print("Added to .env: " + ", ".join(line.split("=", 1)[0] for line in added))
+PY
     fi
     docker compose config --quiet
     docker compose build

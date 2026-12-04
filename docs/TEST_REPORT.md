@@ -1,5 +1,59 @@
 # AIuto acceptance report
 
+## Streaming spoken examiner, 4 December 2026
+
+### Changes
+
+- Spoken turns stream over WebRTC (Pipecat 1.17.0 `SmallWebRTCTransport`, aiortc 1.14.0) instead of recorded WAV uploads. Silero VAD ends an answer after `AIUTO_VAD_STOP_SECS` of silence (0.7 s), Faster-Whisper transcribes it in memory, the existing checks and evaluation run unchanged (`process_answer`), and Kokoro speaks the reply sentence by sentence. Speaking over the examiner interrupts it. Every step re-checks the sign-in, the student role, course access and the session revision. Endpoints: `GET`, `POST` and `DELETE /api/exams/{eid}/live`.
+- A pinned coturn 4.10.0 service (`turn`) relays the audio on one TCP and UDP port (`AIUTO_TURN_PORT`, default 3478) with four-hour TURN REST credentials. It may reach only the internal `media` network. Browsers use the relay only, so an SSH tunnel can carry the call over TCP. `./aiuto bootstrap` adds `AIUTO_TURN_PASSWORD` to an existing `.env`. Without the relay, the secret or the speech models, the page says why and uses recorded answers.
+- Kokoro runs on the GPU (`onnxruntime-gpu` 1.26.0, the last CUDA 12 build, with the CUDA 12.8 runtime, NVRTC, cuFFT and cuRAND wheels; `AIUTO_TTS_DEVICE`, default `cuda`). Its CUDA memory pool is limited to 2 GiB and shrinks after each sentence, and a sentence that fails on the GPU is spoken on the CPU. Silero VAD stays on the CPU.
+- Spoken "repeat" and "stop" commands are matched as whole phrases, ignoring case, accents and punctuation, with a few more phrasings ("repeat the question", "puoi ripetere la domanda").
+
+### Defects found during verification and fixed
+
+- A data-channel message whose `type` was not a string raised `TypeError`. Commands now must be strings; covered by a unit test.
+- Closing a call from inside a pipeline task could cancel itself before the WebRTC connection was closed. Teardown now runs in its own task and disconnects first; covered by a regression test.
+- A silent Web Audio microphone stops producing frames, and Pipecat then forced the end of the answer after one second. The VAD idle timeout now equals the stop delay. The harness adds a −66 dBFS noise floor, like a real microphone.
+- Kokoro on the GPU first used an unbounded CUDA pool. After eight English turns, Faster-Whisper failed with "CUDA failed with error out of memory". A 1 GiB pool then fragmented until synthesis failed on turn 11. The pool now shrinks after every run and stops at 2 GiB (no fallbacks in 150 sentences of 3–60 words; 4 with 1.5 GiB). A GPU failure falls back to the CPU. Both behaviours are covered by regression tests.
+- Faster-Whisper transcribed the synthetic Italian "Ripeti." as "Repetì.", which was then graded as an answer. Command matching now normalizes accents and accepts "repeti"; covered by a regression test.
+- Harness defects, which affected only the measurements: cloned microphone tracks; time measured from the end of the clip instead of the end of speech (trailing silence 578 ms in English, 351 ms in Italian); a double click on **Continue** while it was leaving; a silence check that read the previous session's state and heard the end of the barge-in answer; and a barge-in that started after the short Italian question had ended. The earlier 81 ms barge-in figure was a 150 ms pause between CPU-synthesized sentences, not the interruption; the harness now requires 300 ms of quiet.
+
+### Results on the isolated CPU stack (macOS, synthetic data)
+
+Project `aiuto-live` on loopback port 18796 (relay port 28796). With empty placeholder model files, the call connected through the relay and the synthesis error arrived over the data channel. coturn refused the `private` and `imports` networks as peers. Without model files, the page fell back with "Using recorded answers: Local speech models are missing. Run ./aiuto models and ./aiuto start, or use typed practice." `./aiuto test` passed.
+
+### Results on the reference GPU host (synthetic data, [English](evidence/live-gpu-en.jsonl), [Italian](evidence/live-gpu-it.jsonl), [GPU samples](evidence/live-gpu.csv))
+
+A separate checkout ran the isolated project `aiuto-livecheck` on loopback port 18797 (relay port 28797, media subnet 172.31.47.0/24) with db, migrate, web, maintenance, turn and its own `llm`. Its `.models` was linked to the live checkout's models. Image `aiuto-app:livecheck` `sha256:32711c10346c0c555e4721c45766f23b69ae3a7cb5725c688fffe82725690139`; RTX 4080 SUPER, driver 595.58.03, Docker 29.5.2, Compose 5.1.4. `./aiuto test` passed 80 tests with 3 skipped ([log](evidence/live-tests.txt)). Chrome ran on macOS and reached the stack and the relay through an SSH tunnel, so the media travelled over TURN/TCP. The inputs were Kokoro voices reading a synthetic answer and the commands "Repeat." and "Ripeti."; no person spoke.
+
+Measurement method: the browser measures the time from the end of the injected answer (its last 10 ms window above −40 dBFS) to the first 10 ms window of examiner audio above −40 dBFS. The server measures from the end of speech (Silero stop minus `AIUTO_VAD_STOP_SECS`) to the first sentence handed to the transport. Interruption is measured from the start of the injected speech to the start of 300 ms of examiner silence. Each language had one warm-up turn and 30 measured turns.
+
+| | English | Italian |
+| --- | --- | --- |
+| End of answer to audible reply, browser (median / p95 / max) | 2,128 / 2,395 / 2,469 ms | 2,212 / 2,430 / 2,469 ms |
+| Same, server (median / p95) | 1,748 / 1,869 ms | 1,867 / 1,972 ms |
+| Transcription (median / p95) | 192 / 223 ms | 206 / 227 ms |
+| Evaluation by the language model (median / p95) | 706 / 784 ms | 793 / 867 ms |
+| First sentence synthesis, Kokoro on the GPU (median / p95) | 94 / 132 ms | 105 / 138 ms |
+| Spoken repeat to audible question (3 runs) | 1,245–1,305 ms | 1,233–1,604 ms |
+| Barge-in to examiner silence (3 runs) | 565–630 ms | 692–910 ms |
+| Silence (12 s without an answer) | notice shown, still listening (3/3) | notice shown, still listening (3/3) |
+| Reload, then **Repeat / resume** | reconnected live (3/3) | reconnected live (3/3) |
+| Stop | no examiner audio afterwards (3/3) | no examiner audio afterwards (3/3) |
+
+The first synthesis after a start took 2,467 ms (CUDA initialization), so the per-sentence maximum is not shown. No synthesis fell back to the CPU, no operation failed, and the web service peaked at 2,158 MiB of GPU memory. The whole GPU peaked at 15,035 of 16,376 MiB, but that includes two language models of about 6 GB each, the isolated project's and the live deployment's.
+
+For comparison, with Kokoro on the CPU (same host, earlier image, [13 English turns](evidence/live-cpu-tts-en-partial.jsonl) before a harness race stopped the run): browser median 2,526 ms, p95 3,738 ms; first-sentence synthesis median 690 ms, p95 1,990 ms; server median 2,134 ms. In the same container, four sentences took 771–1,428 ms on the CPU and 84–104 ms on the GPU.
+
+NF-04 status: not met. Moving Kokoro to the GPU removed about 0.4 s at the median and 1.3 s at p95. The 1.5 s target is still missed by about 0.6–0.7 s. The server's share (about 1.75–1.87 s) is now the 0.7 s end-of-speech wait, transcription and the language model's evaluation. Delivery through TURN/TCP over the SSH tunnel and Chrome's jitter buffer add about 0.35 s.
+
+### Not verified
+
+- A physical microphone and a real person's speech in either language (FR-14); the browser used an injected synthetic stream.
+- Relay over UDP and through an HTTPS reverse proxy; every call here used TURN/TCP over an SSH tunnel.
+- Several simultaneous calls, and a spoken turn while an avatar job holds GPU memory.
+- Deployment to the reference host; the live deployment was not changed.
+
 ## Avatars from uploaded pictures and custom voices, 3 December 2026
 
 ### Changes

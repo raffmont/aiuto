@@ -1,0 +1,119 @@
+test_review_sheet_flattens_items_and_skips_other_records (test_acceptance.GenerationReviewTests.test_review_sheet_flattens_items_and_skips_other_records) ... ok
+test_structural_checks_by_type (test_acceptance.GenerationReviewTests.test_structural_checks_by_type) ... ok
+test_microphone_turns_pair_uploads_with_playback_and_interrupts (test_acceptance.LatencyTests.test_microphone_turns_pair_uploads_with_playback_and_interrupts) ... ok
+test_nearest_rank_percentiles_are_observed_values (test_acceptance.LatencyTests.test_nearest_rank_percentiles_are_observed_values) ... ok
+test_seed_course_uses_student_enrollment_and_synthetic_flag (test_acceptance.SeedCourseTests.test_seed_course_uses_student_enrollment_and_synthetic_flag) ... ok
+test_custom_voices_serve_courses_and_are_deleted_only_when_unused (test_admin.AdministrationDatabaseTests.test_custom_voices_serve_courses_and_are_deleted_only_when_unused) ... ok
+test_deleting_an_unused_course_keeps_its_audit_trail (test_admin.AdministrationDatabaseTests.test_deleting_an_unused_course_keeps_its_audit_trail) ... ok
+test_one_time_tokens_are_stored_hashed_with_their_lifetime (test_admin.AdministrationDatabaseTests.test_one_time_tokens_are_stored_hashed_with_their_lifetime) ... ok
+test_only_unused_accounts_and_courses_can_be_deleted (test_admin.AdministrationDatabaseTests.test_only_unused_accounts_and_courses_can_be_deleted) ... ok
+test_out_of_memory_requeues_the_avatar_job_before_failing_it (test_admin.AdministrationDatabaseTests.test_out_of_memory_requeues_the_avatar_job_before_failing_it)
+Another GPU process can take memory after a job starts; the job waits again instead of failing at once. ... 2026-12-04 13:00:00,631 INFO avatar job 1 started
+2026-12-04 13:00:00,632 WARNING avatar job 1 ran out of GPU memory (attempt 1 of 3)
+2026-12-04 13:00:00,632 INFO avatar job 1 started
+2026-12-04 13:00:00,633 WARNING avatar job 1 ran out of GPU memory (attempt 2 of 3)
+2026-12-04 13:00:00,633 INFO avatar job 1 started
+2026-12-04 13:00:00,634 WARNING avatar job 1 ran out of GPU memory (attempt 3 of 3)
+ok
+test_password_sign_in_cannot_be_turned_off_without_a_linked_provider (test_admin.AdministrationDatabaseTests.test_password_sign_in_cannot_be_turned_off_without_a_linked_provider) ... ok
+test_queues_keep_generation_and_avatar_jobs_apart_and_respect_live_sessions (test_admin.AdministrationDatabaseTests.test_queues_keep_generation_and_avatar_jobs_apart_and_respect_live_sessions) ... ok
+test_stored_settings_override_environment_defaults (test_admin.AdministrationDatabaseTests.test_stored_settings_override_environment_defaults) ... ok
+test_uploaded_pictures_are_processed_during_live_sessions_but_redraws_wait (test_admin.AdministrationDatabaseTests.test_uploaded_pictures_are_processed_during_live_sessions_but_redraws_wait) ... ok
+test_reframing_stays_inside_the_image (test_admin.AvatarFramingTests.test_reframing_stays_inside_the_image) ... ok
+test_small_faces_are_reframed_to_head_and_shoulders (test_admin.AvatarFramingTests.test_small_faces_are_reframed_to_head_and_shoulders)
+A full-figure cartoon (face box 17 % wide, 21 % high) is cropped so the face fills about 45 % of the height. ... ok
+test_pipeline_setup_uses_the_diffusers_043_interface (test_admin.AvatarPipelineTests.test_pipeline_setup_uses_the_diffusers_043_interface)
+diffusers 0.43 has no StableDiffusionXLPipeline.enable_vae_tiling; tiling is enabled on the VAE. ... 2026-12-04 13:00:00,687 INFO SDXL pipeline loaded
+ok
+test_redraw_pipeline_keeps_the_shared_modules_in_float16 (test_admin.AvatarPipelineTests.test_redraw_pipeline_keeps_the_shared_modules_in_float16)
+from_pipe defaults to float32 and casts the shared SDXL modules, which ran out of GPU memory. ... ok
+test_description_cannot_restructure_the_prompt (test_admin.AvatarPromptTests.test_description_cannot_restructure_the_prompt) ... ok
+test_converter_splits_speech_like_openvoice (test_admin.CustomVoiceTests.test_converter_splits_speech_like_openvoice) ... ok
+test_custom_voice_references_are_parsed_strictly (test_admin.CustomVoiceTests.test_custom_voice_references_are_parsed_strictly) ... ok
+test_resampling_keeps_the_duration (test_admin.CustomVoiceTests.test_resampling_keeps_the_duration) ... ok
+test_silence_is_trimmed_from_speech_samples (test_admin.CustomVoiceTests.test_silence_is_trimmed_from_speech_samples)
+Synthetic sample: 2 s of a modulated tone between 3 s of silence and low noise; about 2 s remain. ... ok
+test_students_hear_the_base_voice_when_the_converter_fails (test_admin.CustomVoiceTests.test_students_hear_the_base_voice_when_the_converter_fails) ... ok
+test_unreachable_converter_raises_its_own_error (test_admin.CustomVoiceTests.test_unreachable_converter_raises_its_own_error) ... ok
+test_smtp_password_is_encrypted_and_bound_to_the_deployment_key (test_admin.SecretTests.test_smtp_password_is_encrypted_and_bound_to_the_deployment_key) ... ok
+test_appearance_requires_a_listed_theme_and_a_name (test_admin.SettingsValidationTests.test_appearance_requires_a_listed_theme_and_a_name) ... ok
+test_computation_limits (test_admin.SettingsValidationTests.test_computation_limits) ... ok
+test_merge_keeps_defaults_and_ignores_unknown_keys (test_admin.SettingsValidationTests.test_merge_keeps_defaults_and_ignores_unknown_keys) ... ok
+test_smtp_refuses_passwords_without_encryption_and_incomplete_enabling (test_admin.SettingsValidationTests.test_smtp_refuses_passwords_without_encryption_and_incomplete_enabling) ... ok
+test_only_jpeg_png_and_webp_are_accepted (test_admin.UploadedPictureTests.test_only_jpeg_png_and_webp_are_accepted) ... ok
+test_portrait_crop_frames_the_face_inside_the_picture (test_admin.UploadedPictureTests.test_portrait_crop_frames_the_face_inside_the_picture)
+A 3000x2000 photo with a 300-pixel face is cropped to a square in which the face fills 45 % of the height. ... ok
+test_students_are_told_how_a_portrait_was_made (test_admin.UploadedPictureTests.test_students_are_told_how_a_portrait_was_made) ... ok
+test_upload_without_consent_is_refused_before_storing_anything (test_admin.UploadedPictureTests.test_upload_without_consent_is_refused_before_storing_anything) ... ok
+test_missing_voice_pack_reports_unavailable (test_admin.VoiceTests.test_missing_voice_pack_reports_unavailable) ... ok
+test_voice_checks_answer_503_when_the_voice_pack_is_missing (test_admin.VoiceTests.test_voice_checks_answer_503_when_the_voice_pack_is_missing) ... ok
+test_voices_are_grouped_by_course_language (test_admin.VoiceTests.test_voices_are_grouped_by_course_language) ... ok
+test_clarification_does_not_require_graded_feedback (test_core.AssessmentTests.test_clarification_does_not_require_graded_feedback) ... ok
+test_import_safety (test_core.AssessmentTests.test_import_safety) ... ok
+test_malformed_model_output_is_retried_once (test_core.AssessmentTests.test_malformed_model_output_is_retried_once) ... ok
+test_missing_coaching_uses_the_validated_rubric_score (test_core.AssessmentTests.test_missing_coaching_uses_the_validated_rubric_score) ... ok
+test_moodle_semantics_and_flagged_type (test_core.AssessmentTests.test_moodle_semantics_and_flagged_type) ... ok
+test_rubric_and_question_types (test_core.AssessmentTests.test_rubric_and_question_types) ... ok
+test_scoring_and_student_projection (test_core.AssessmentTests.test_scoring_and_student_projection) ... ok
+test_truefalse_verification_checks_the_key_against_an_independent_cited_verdict (test_core.AssessmentTests.test_truefalse_verification_checks_the_key_against_an_independent_cited_verdict) ... ok
+test_distinguishes_pdf_page_limit_from_encryption (test_core.PdfImportTests.test_distinguishes_pdf_page_limit_from_encryption) ... ok
+test_imports_a_pdf_over_the_previous_page_limit (test_core.PdfImportTests.test_imports_a_pdf_over_the_previous_page_limit) ... ok
+test_pdf_text_limit_counts_across_pages (test_core.PdfImportTests.test_pdf_text_limit_counts_across_pages) ... ok
+test_resampled_answer_keeps_its_final_samples (test_core.VoiceDecodingTests.test_resampled_answer_keeps_its_final_samples) ... ok
+test_published_version_is_immutable (test_database.DatabaseTests.test_published_version_is_immutable) ... ok
+test_queue_prefers_live_evaluation_and_skips_canceled_jobs (test_database.DatabaseTests.test_queue_prefers_live_evaluation_and_skips_canceled_jobs) ... ok
+test_retirement_preserves_existing_exam_selection (test_database.DatabaseTests.test_retirement_preserves_existing_exam_selection) ... ok
+test_a_student_cannot_open_another_students_session (test_live_voice.AccessTests.test_a_student_cannot_open_another_students_session) ... ok
+test_live_routes_require_a_signed_in_account (test_live_voice.AccessTests.test_live_routes_require_a_signed_in_account) ... /app/backend/api.py:43: DeprecationWarning: 
+        on_event is deprecated, use lifespan event handlers instead.
+
+        Read more about it in the
+        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+        
+  @app.on_event("startup")
+/usr/local/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+        on_event is deprecated, use lifespan event handlers instead.
+
+        Read more about it in the
+        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+        
+  return self.router.on_event(event_type)
+/app/backend/api.py:48: DeprecationWarning: 
+        on_event is deprecated, use lifespan event handlers instead.
+
+        Read more about it in the
+        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+        
+  @app.on_event("shutdown")
+ok
+test_only_students_can_open_a_live_examiner (test_live_voice.AccessTests.test_only_students_can_open_a_live_examiner) ... ok
+test_clear_ends_the_answer (test_live_voice.CaptureTests.test_clear_ends_the_answer) ... ok
+test_preroll_keeps_a_short_window_before_speech (test_live_voice.CaptureTests.test_preroll_keeps_a_short_window_before_speech) ... ok
+test_only_known_commands_are_accepted_from_the_data_channel (test_live_voice.CommandTests.test_only_known_commands_are_accepted_from_the_data_channel) ... ok
+test_a_tunnel_reaches_the_relay_through_the_tunnel (test_live_voice.RelayTests.test_a_tunnel_reaches_the_relay_through_the_tunnel) ... ok
+test_browser_uses_only_the_relay_on_the_origin_host (test_live_voice.RelayTests.test_browser_uses_only_the_relay_on_the_origin_host) ... ok
+test_credentials_follow_the_turn_rest_format_and_expire (test_live_voice.RelayTests.test_credentials_follow_the_turn_rest_format_and_expire) ... ok
+test_relay_host_can_be_set_and_ipv6_is_bracketed (test_live_voice.RelayTests.test_relay_host_can_be_set_and_ipv6_is_bracketed) ... ok
+test_unavailable_examiner_names_the_fix (test_live_voice.RelayTests.test_unavailable_examiner_names_the_fix) ... ok
+test_a_failed_gpu_synthesis_is_spoken_on_the_cpu (test_live_voice.SpeechTests.test_a_failed_gpu_synthesis_is_spoken_on_the_cpu) ... ok
+test_a_long_first_sentence_starts_with_its_first_clause (test_live_voice.SpeechTests.test_a_long_first_sentence_starts_with_its_first_clause) ... ok
+test_custom_voice_failure_speaks_the_base_voice (test_live_voice.SpeechTests.test_custom_voice_failure_speaks_the_base_voice) ... ok
+test_kokoro_uses_the_gpu_when_present_and_keeps_the_cpu_fallback (test_live_voice.SpeechTests.test_kokoro_uses_the_gpu_when_present_and_keeps_the_cpu_fallback) ... ok
+test_pcm_conversion_round_trips_and_clips (test_live_voice.SpeechTests.test_pcm_conversion_round_trips_and_clips) ... ok
+test_sentences_start_short_and_merge_fragments (test_live_voice.SpeechTests.test_sentences_start_short_and_merge_fragments) ... ok
+test_spoken_commands_ignore_case_accents_and_punctuation (test_live_voice.SpokenCommandTests.test_spoken_commands_ignore_case_accents_and_punctuation) ... ok
+test_closing_from_a_pipeline_task_still_closes_the_connection (test_live_voice.TeardownTests.test_closing_from_a_pipeline_task_still_closes_the_connection) ... ok
+test_listed_origins_are_each_accepted_and_others_refused (test_origin.OriginTests.test_listed_origins_are_each_accepted_and_others_refused) ... ok
+test_primary_origin_sets_cookies_and_sso_callback (test_origin.OriginTests.test_primary_origin_sets_cookies_and_sso_callback) ... ok
+test_single_origin_is_unchanged (test_origin.OriginTests.test_single_origin_is_unchanged) ... ok
+test_academic_subjects (test_sso.AcademicIdentityTests.test_academic_subjects) ... ok
+test_rejects_wrong_domain_tenant_issuer_audience_nonce_and_expiry (test_sso.AcademicIdentityTests.test_rejects_wrong_domain_tenant_issuer_audience_nonce_and_expiry) ... ok
+test_rejects_wrong_signing_algorithm (test_sso.AcademicIdentityTests.test_rejects_wrong_signing_algorithm) ... ok
+test_checkpoint_loads_every_converter_weight (test_voice_service.ConverterTests.test_checkpoint_loads_every_converter_weight) ... skipped 'The converter tests run in the voice container'
+test_conversion_keeps_the_duration (test_voice_service.ConverterTests.test_conversion_keeps_the_duration) ... skipped 'The converter tests run in the voice container'
+test_embeddings_are_stable_and_tell_signals_apart (test_voice_service.ConverterTests.test_embeddings_are_stable_and_tell_signals_apart) ... skipped 'The converter tests run in the voice container'
+
+----------------------------------------------------------------------
+Ran 80 tests in 0.726s
+
+OK (skipped=3)

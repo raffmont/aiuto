@@ -22,7 +22,8 @@ The screenshots use the synthetic seed course. The [user interface tour](docs/us
 
 ```mermaid
 flowchart LR
-    browser["Browser"] -->|"same origin, loopback port"| web["web: FastAPI + React UI<br/>Faster-Whisper, Kokoro"]
+    browser["Browser"] -->|"same origin, loopback port"| web["web: FastAPI + React UI<br/>Pipecat, Silero VAD,<br/>Faster-Whisper, Kokoro"]
+    browser -->|"WebRTC audio"| turn["turn: coturn relay"] --> web
     web --> db[("PostgreSQL")]
     web --> llm["llama.cpp<br/>Qwen3-8B"]
     worker["worker: question generation"] --> db
@@ -32,7 +33,7 @@ flowchart LR
     maintenance["maintenance: retention"] --> db
 ```
 
-All inference runs locally on the GPU host, including avatar generation and voice conversion. Only `web` publishes a port, on loopback unless `AIUTO_BIND` says otherwise. See [diagrams and schemas](docs/diagrams.md) for the network topology, data model, question lifecycle and practice-session state machine.
+All inference runs locally on the GPU host, including avatar generation and voice conversion. The spoken examiner streams over WebRTC: the browser sends the microphone and receives the examiner's voice through the `turn` relay, Silero VAD detects the end of each answer, and the reply is spoken sentence by sentence. `web` and the relay publish ports, on loopback unless `AIUTO_BIND` says otherwise. See [diagrams and schemas](docs/diagrams.md) for the network topology, data model, question lifecycle and practice-session state machine.
 
 ## Start with Docker Compose
 
@@ -64,8 +65,10 @@ To run on a different port, set both AIUTO_PORT and AIUTO_ORIGIN before start. A
 On the reference host the service is published at http://193.205.230.76:8270 (`AIUTO_BIND=0.0.0.0`, `AIUTO_PORT=8270`, `AIUTO_ORIGIN=http://193.205.230.76:8270,http://localhost:8270`). Over the plain-HTTP public origin, browsers block the microphone, so voice practice is unavailable there and passwords are not encrypted in transit. For voice practice, open http://localhost:8270 through a tunnel, which the second listed origin accepts:
 
 ~~~sh
-ssh -N -L 8270:127.0.0.1:8270 user@deployment-host
+ssh -N -L 8270:127.0.0.1:8270 -L 3478:127.0.0.1:3478 user@deployment-host
 ~~~
+
+The second forward carries the spoken examiner's audio to the `turn` relay (`AIUTO_TURN_PORT`). Without it, the page falls back to recorded answers.
 
 `AIUTO_ORIGIN` accepts a comma-separated list. The first origin decides the cookie Secure attribute and the SSO redirect URI.
 

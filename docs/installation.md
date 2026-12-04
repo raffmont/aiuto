@@ -25,8 +25,10 @@ Compose publishes the web service on host loopback unless `AIUTO_BIND` names ano
 To serve the network directly over plain HTTP, set `AIUTO_BIND=0.0.0.0`, the port, and `AIUTO_ORIGIN=http://HOST:PORT`, then run `./aiuto start`. To keep a tunnel to the loopback port working as well, list both origins, for example `AIUTO_ORIGIN=http://HOST:PORT,http://localhost:PORT`. Over plain HTTP, browsers allow only typed practice and the professor workspace; voice practice needs HTTPS or localhost.
 
 ```sh
-ssh -N -L 8780:127.0.0.1:8780 user@deployment-host
+ssh -N -L 8780:127.0.0.1:8780 -L 3478:127.0.0.1:3478 user@deployment-host
 ```
+
+The spoken examiner's audio travels over WebRTC through the `turn` relay, which Compose publishes on `AIUTO_TURN_PORT` (default 3478, TCP and UDP) at the same address as the web port. Forward or open that port as well. Through an SSH tunnel the browser relays over TCP; with direct access it uses UDP. If the browser cannot reach the relay, the page tells the student and uses recorded answers, which work over the web port alone. Behind an HTTPS reverse proxy, the relay port is not proxied: open it on the host's firewall, or set `AIUTO_TURN_HOST` to the address browsers use to reach it. `./aiuto bootstrap` adds `AIUTO_TURN_PASSWORD` to an existing `.env`.
 
 Before upgrades, store a private PostgreSQL custom-format backup and check its archive index. Test restoration in a separate database. Back up `.env` independently with restricted access. Rebuild with `./aiuto bootstrap`, start the updated containers, and verify service health, schema revision and the test suite. Invoke `./aiuto models` explicitly when the release changes the asset manifest, as the release with the avatar generator does. Tag `aiuto-avatar:local` for rollback as well once it exists.
 

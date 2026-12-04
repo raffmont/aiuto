@@ -1,0 +1,4 @@
+# Installed with --no-deps after requirements.lock. Same version as the CPU onnxruntime there, whose files it
+# replaces, so packages that require onnxruntime keep a satisfied requirement and Kokoro gains the CUDA provider.
+# Its CUDA 12 libraries are pinned in requirements.lock.
+onnxruntime-gpu==1.26.0
